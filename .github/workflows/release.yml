@@ -1,0 +1,58 @@
+# Pushing a version tag (v1.2.3) builds the Windows app and puts it on the Releases page.
+# A tag with a dash (v1.2.3-test.1) becomes a pre-release.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ github.ref_name }}
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Test
+        run: dotnet test
+      - name: Build
+        run: |
+          dotnet publish src/TarkovConnector.App -c Release -r win-x64 --self-contained -o TarkovConnector "-p:Version=$($env:TAG.Substring(1))" -p:ContinuousIntegrationBuild=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item TarkovConnector/libSkiaSharp.pdb -ErrorAction Ignore
+      - name: Check that it starts
+        run: |
+          $env:TARKOV_CONNECTOR_DATA = "$env:RUNNER_TEMP/data"
+          $app = Start-Process TarkovConnector/TarkovConnector.App.exe -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          try {
+            foreach ($path in '', 'app.js', 'api/scan', 'api/Seasonal/sell', 'api/Seasonal/hand-ins') {
+              $r = Invoke-WebRequest "http://localhost:5178/$path" -MaximumRetryCount 15 -RetryIntervalSec 2 -TimeoutSec 90
+              "/$path $($r.StatusCode), $($r.RawContentLength) bytes"
+            }
+            if ($app.HasExited) { throw 'The app stopped.' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process $app }
+            Get-Content out.txt, err.txt
+          }
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive TarkovConnector TarkovConnector-windows.zip
+          $notes = @'
+          Download **TarkovConnector-windows.zip**, extract it, and run `TarkovConnector.App.exe`. Nothing else needs to be installed.
+
+          To update, close the app and replace the old folder. Your progress is stored separately and is kept.
+
+          Windows may warn about an unknown publisher, because the app isn't signed.
+          '@
+          $extra = if ($env:TAG.Contains('-')) { '--prerelease' } else { '--latest' }
+          gh release create $env:TAG TarkovConnector-windows.zip --verify-tag --title $env:TAG --notes $notes --generate-notes $extra

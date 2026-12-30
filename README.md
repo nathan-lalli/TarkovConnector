@@ -10,7 +10,13 @@ It never touches the game: the only things it uses are log files and ordinary sc
 
 ## Run it on Windows
 
-Build a self-contained copy (works from Linux too), then copy the `publish` folder to the PC and run `TarkovConnector.App.exe`:
+Download `TarkovConnector-windows.zip` from the [Releases page](https://github.com/nathan-lalli/TarkovConnector/releases), extract it and run
+`TarkovConnector.App.exe`. To update, close the app and replace the folder.
+
+To publish a release, push a version tag such as `v0.1.0`. GitHub builds, tests and uploads it. A tag with a dash, such as
+`v0.2.0-test.1`, becomes a pre-release.
+
+Or build a self-contained copy yourself (works from Linux too):
 
     dotnet publish src/TarkovConnector.App -c Release -r win-x64 --self-contained -o publish
 
