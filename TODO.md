@@ -2,7 +2,7 @@
 
 ## Waiting on Nathan
 
-- [ ] Try the Hand-ins and Sell lists on the Windows PC
+- [ ] Try the overlay in the game
 
 ## Decided
 
@@ -11,5 +11,4 @@
 
 ## Next
 
-- [ ] In-game overlay (feeds from the same live view)
 - [ ] Better matching for locked items, sideways items with long names, and Pile of meds

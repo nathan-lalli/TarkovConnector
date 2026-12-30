@@ -27,8 +27,10 @@ builder.Services.AddSingleton<GameService>();
 builder.Services.AddSingleton(s => new LogTracker(s.GetRequiredService<GameService>(), dataDirectory, s.GetRequiredService<ILogger<LogTracker>>()));
 builder.Services.AddHostedService(s => s.GetRequiredService<LogTracker>());
 builder.Services.AddSingleton(new ItemImages(http, Path.Combine(dataDirectory, "images")));
+builder.Services.AddSingleton(s => new Overlay(s.GetRequiredService<LiveFeed>(), s.GetRequiredService<GameService>(), dataDirectory, s.GetRequiredService<ILogger<Overlay>>()));
+builder.Services.AddHostedService(s => s.GetRequiredService<Overlay>());
 builder.Services.AddSingleton(s => new ItemScanner(s.GetRequiredService<GameService>(), s.GetRequiredService<ItemImages>(),
-    s.GetRequiredService<LiveFeed>(), s.GetRequiredService<StashScan>(), dataDirectory, s.GetRequiredService<ILogger<ItemScanner>>()));
+    s.GetRequiredService<LiveFeed>(), s.GetRequiredService<StashScan>(), s.GetRequiredService<Overlay>(), dataDirectory, s.GetRequiredService<ILogger<ItemScanner>>()));
 builder.Services.AddHostedService(s => s.GetRequiredService<ItemScanner>());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -229,6 +231,11 @@ scan.MapGet("", (ItemScanner scanner) => scanner.Status);
 scan.MapPut("", async (ScanSettings settings, ItemScanner scanner) =>
     await scanner.SetAsync(settings) is { } problem ? Results.BadRequest(problem) : Results.NoContent());
 
+scan.MapGet("/overlay", (Overlay overlay) => overlay.Status);
+scan.MapPut("/overlay", async (OverlaySettings settings, Overlay overlay) =>
+    await overlay.SetAsync(settings) is { } problem ? Results.BadRequest(problem) : Results.NoContent());
+scan.MapPut("/overlay/example", (OverlayExample _, Overlay overlay) => { overlay.ShowExample(); return Results.NoContent(); });
+
 scan.MapGet("/stash", async (int? seen, StashScan stash, GameService game) =>
 {
     var state = stash.Current;
@@ -320,6 +327,7 @@ internal sealed record SellChange(bool Sell);
 internal sealed record StashAnswer(string Key, string? ItemId);
 internal sealed record StashCountAnswer(int Id, int Count);
 internal sealed record StashClear;
+internal sealed record OverlayExample;
 internal sealed record StashSave(int Revision, bool ReplaceAll);
 internal sealed record PhoneChange(bool Enabled, bool NewKey);
 internal sealed record LogFolderChange(string? Folder);

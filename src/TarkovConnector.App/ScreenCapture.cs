@@ -27,6 +27,22 @@ public static partial class ScreenCapture
         finally { SetThreadDpiAwarenessContext(before); }
     }
 
+    /// <summary>The monitor that shows a point of the desktop, in real pixels.</summary>
+    public static (int Left, int Top, int Width, int Height) MonitorAt(int x, int y)
+    {
+        var before = SetThreadDpiAwarenessContext(PerMonitor);
+        try { return Bounds(new Point { X = x, Y = y }); }
+        finally { SetThreadDpiAwarenessContext(before); }
+    }
+
+    private static (int Left, int Top, int Width, int Height) Bounds(Point point)
+    {
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        Check(GetMonitorInfo(MonitorFromPoint(point, NearestMonitor), ref info));
+        var m = info.Monitor;
+        return (m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top);
+    }
+
     /// <summary>Takes a picture of the monitor that shows a point of the desktop.</summary>
     /// <returns>The picture and where the point is in it.</returns>
     public static (Raster Screen, int X, int Y) At(int x, int y)
@@ -39,10 +55,7 @@ public static partial class ScreenCapture
 
     private static (Raster Screen, int X, int Y) Capture(Point cursor)
     {
-        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-        Check(GetMonitorInfo(MonitorFromPoint(cursor, NearestMonitor), ref info));
-        var (left, top) = (info.Monitor.Left, info.Monitor.Top);
-        var (width, height) = (info.Monitor.Right - left, info.Monitor.Bottom - top);
+        var (left, top, width, height) = Bounds(cursor);
 
         var desktop = GetDC(0);
         Check(desktop != 0);
