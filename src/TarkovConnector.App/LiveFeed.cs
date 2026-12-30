@@ -6,19 +6,34 @@ namespace TarkovConnector.App;
 public sealed class LiveFeed
 {
     private const int Limit = 8;
-    public sealed record Entry(GameMode Mode, string ItemId, bool FoundInRaid);
-    private readonly Lock _lock = new();
-    private List<Entry> _entries = [];
-    private int _revision;
+    /// <param name="Maybe">Other items it could be, when a scan wasn't sure.</param>
+    public sealed record Entry(GameMode Mode, string ItemId, bool FoundInRaid, IReadOnlyList<string>? Maybe = null);
+    /// <summary>Items lying next to the one that was scanned.</summary>
+    public sealed record Nearby(GameMode Mode, IReadOnlyList<(string ItemId, bool FoundInRaid)> Items);
+    public sealed record State(int Revision, IReadOnlyList<Entry> Entries, Nearby? Around, string? Message);
 
-    public (int Revision, IReadOnlyList<Entry> Entries) Current { get { lock (_lock) return (_revision, _entries); } }
+    private readonly Lock _lock = new();
+    private State _state = new(0, [], null, null);
+
+    public State Current { get { lock (_lock) return _state; } }
 
     public void Show(Entry entry)
     {
         lock (_lock)
         {
-            _entries = [entry, .. _entries.Where(e => (e.Mode, e.ItemId) != (entry.Mode, entry.ItemId)).Take(Limit - 1)];
-            _revision++;
+            var rest = _state.Entries.Where(e => (e.Mode, e.ItemId) != (entry.Mode, entry.ItemId)).Take(Limit - 1);
+            _state = new State(_state.Revision + 1, [entry, .. rest], null, null);
         }
+    }
+
+    public void ShowAround(Nearby around)
+    {
+        lock (_lock) _state = _state with { Revision = _state.Revision + 1, Around = around };
+    }
+
+    /// <summary>Tells the player something went wrong, until the next item is shown.</summary>
+    public void Say(string message)
+    {
+        lock (_lock) _state = _state with { Revision = _state.Revision + 1, Around = null, Message = message };
     }
 }

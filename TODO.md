@@ -2,10 +2,7 @@
 
 ## Waiting on Nathan
 
-- [ ] Send screenshots for item scanning, as full-size PNGs in Seasonal mode:
-  - the stash (two scroll positions, ideally one with stacked and found-in-raid items)
-  - an item's inspect window
-  - looting a container in raid
+- [ ] Try scanning on the Windows PC (only tested with saved screenshots so far)
 
 ## Decided
 
@@ -14,6 +11,6 @@
 
 ## Next
 
-- [ ] Hotkey item scanning, sending results to the live view
 - [ ] In-game overlay (feeds from the same live view)
 - [ ] Stash scanning from screenshots
+- [ ] Better matching for locked items, sideways items with long names, and Pile of meds

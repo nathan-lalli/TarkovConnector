@@ -9,6 +9,8 @@ public sealed record Item(
     IReadOnlySet<string> Types, int MinLevelForFlea,
     double? FleaPrice, DateTimeOffset? FleaScanned, IReadOnlyList<TraderOffer> SellToTraders)
 {
+    /// <summary>A picture of the item as it looks in the inventory, name included.</summary>
+    public string? GridImageLink { get; init; }
     public int Slots => Math.Max(1, Width * Height);
     public bool IsPreset => Types.Contains("preset");
 }
@@ -133,7 +135,7 @@ public static class CatalogParser
             Array(i, "sellToTrader").Select(o => new TraderOffer(
                 o.GetProperty("trader").GetString()!, trader(o.GetProperty("trader").GetString()!),
                 o.GetProperty("price").GetDouble(), o.GetProperty("currency").GetString()!,
-                o.GetProperty("priceRUB").GetDouble())).ToList());
+                o.GetProperty("priceRUB").GetDouble())).ToList()) { GridImageLink = Str(i, "gridImageLink") };
     }
 
     private static GameTask ParseTask(JsonElement t, Dictionary<string, string> names, Func<string, string> trader) => new(

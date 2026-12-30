@@ -29,3 +29,4 @@ figure { margin:0 } figure img { display:block; border-radius:6px }
 .live .verdict { font-size:clamp(44px,13vw,84px); line-height:1.1; margin:10px 0 } .live .summary { font-size:19px }
 .lost { opacity:.4 }
 @media (max-width:600px) { header { padding:8px 12px } main { padding:10px 12px 40px } nav { order:3; flex-basis:100% } nav button { padding:6px 8px } }
+.live .maybe { margin-top:10px; font-size:17px } .live.unsure .verdict { font-size:22px }

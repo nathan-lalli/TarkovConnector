@@ -14,7 +14,7 @@ let tab = 'Lookup', shown = null, lookup = { q: '', fir: true, id: null }, taskF
 let drawing = 0;
 
 async function api(path, body) {
-  const r = await fetch(/^(logs\/|live(\?|$)|phone$)/.test(path) ? `/api/${path}` : `/api/${mode.value}/${path}`, body === undefined ? {} :
+  const r = await fetch(/^(logs\/|live(\?|$)|phone$|scan$)/.test(path) ? `/api/${path}` : `/api/${mode.value}/${path}`, body === undefined ? {} :
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) {
     const text = await r.text();
@@ -47,15 +47,20 @@ const onPc = ['localhost', '127.0.0.1'].includes(location.hostname);
 let liveVersion = null;
 const verdictText = v => v === 'KeepForLater' ? 'Keep for later' : v;
 const worth = a => a.sell.best && `${rub(a.sell.best.netRub)} · ${rub(a.sell.perSlot)} per slot`;
-function liveContent(items) {
-  if (!items.length) return [el('div', { className: 'card' }, el('div', { className: 'verdict' }, 'Nothing checked yet'),
-    el('p', {}, 'Look up an item on any device and the answer shows up here.'))];
-  const [{ advice: a, foundInRaid, mode: m }, ...rest] = items.sort((x, y) => x.order - y.order);
-  return [el('div', { className: 'card live ' + a.verdict },
+function liveContent({ items, around, message }) {
+  const problem = message && el('div', { className: 'card' }, el('div', { className: 'verdict' }, 'Not recognised'), el('p', {}, message));
+  if (!items.length) return [problem || el('div', { className: 'card' }, el('div', { className: 'verdict' }, 'Nothing checked yet'),
+    el('p', {}, 'Look up an item on any device, or scan one in the game, and the answer shows up here.'))];
+  const [{ advice: a, foundInRaid, mode: m, maybe }, ...rest] = items.sort((x, y) => x.order - y.order);
+  return [problem, el('div', { className: 'card live ' + (maybe ? 'unsure' : a.verdict) },
       el('div', { className: 'item' }, itemLabel(a.item)),
-      el('div', { className: 'verdict ' + a.verdict }, verdictText(a.verdict)),
+      maybe && el('div', { className: 'maybe' }, 'Not sure this is the right item. ', maybe.length > 0 && 'It could also be ' + [...new Set(maybe.map(i => i.name))].join(', or ') + '.'),
+      el('div', { className: 'verdict ' + a.verdict }, maybe && 'If it is: ', verdictText(a.verdict)),
       el('div', { className: 'summary' }, a.summary), el('div', {}, worth(a), a.sell.best && ` · ${a.sell.best.where}`),
       el('div', { className: 'dim' }, `${foundInRaid ? 'Found in raid' : 'Not found in raid'} · ${m === 'Seasonal' ? m : m === 'Pvp' ? 'PvP' : 'PvE'}`)),
+    around?.length > 0 && [el('h2', {}, 'In the same place'), table(['Item', 'Verdict', '#Per slot'], around.map(({ advice: r, count }) => el('tr', {},
+      cell(el('div', { className: 'item' }, itemLabel(r.item), count > 1 && tag('×' + count))),
+      cell(el('span', { className: r.verdict }, verdictText(r.verdict)), r.needs.length > 0 && el('div', { className: 'dim' }, r.summary)), num(r.sell.best ? rub(r.sell.perSlot) : ''))))],
     rest.length > 0 && [el('h2', {}, 'Before that'), table(['Item', 'Verdict', '#Worth'], rest.map(({ advice: r }) => el('tr', {},
       cell(el('div', { className: 'item' }, itemLabel(r.item))), cell(el('span', { className: r.verdict }, verdictText(r.verdict))),
       num(r.sell.best ? rub(r.sell.best.netRub) : '')))) ]].flat();
@@ -64,7 +69,7 @@ async function pollLive() {
   if (tab === 'Live' && !document.hidden) {
     try {
       const live = await api('live?seen=' + encodeURIComponent(liveVersion ?? ''));
-      if (live && tab === 'Live') { liveVersion = live.version; $('#live').replaceChildren(...liveContent(live.items).filter(Boolean)); }
+      if (live && tab === 'Live') { liveVersion = live.version; $('#live').replaceChildren(...liveContent(live).filter(Boolean)); }
       $('#live')?.classList.remove('lost');
     } catch { $('#live')?.classList.add('lost'); }
   }
@@ -76,7 +81,7 @@ const views = {
     const live = await api('live');
     liveVersion = live.version;
     return [onPc && !window.opener && el('div', { className: 'row' }, el('button', { onclick: () => window.open('/#Live', 'live', 'popup,width=520,height=760') }, 'Open in its own window')),
-      el('div', { id: 'live' }, ...liveContent(live.items).filter(Boolean))];
+      el('div', { id: 'live' }, ...liveContent(live).filter(Boolean))];
   },
   async Lookup() {
     const results = el('div'), detail = el('div');
@@ -151,7 +156,7 @@ const views = {
         Array.from({ length: s.maxLevel + 1 }, (_, i) => el('option', { value: i, selected: i === s.level }, i ? `Level ${i}` : 'Not built')))))))];
   },
   async Settings() {
-    const { settings: s, traders } = shown, logs = [...onPc ? await phoneSection() : [], ...await logSection()];
+    const { settings: s, traders } = shown, logs = [...onPc ? [...await scanSection(), ...await phoneSection()] : [], ...await logSection()];
     const save = change => act(async () => { Object.assign(s, change); try { await api('settings', s); } finally { await overview(); } });
     const check = (key, text) => el('label', {}, text, el('input', { type: 'checkbox', checked: s[key], onchange: e => save({ [key]: e.target.checked }) }));
     return [el('div', { className: 'form' },
@@ -167,6 +172,21 @@ const views = {
   },
 };
 
+async function scanSection() {
+  const scan = await api('scan'), here = scan.enabled && scan.mode === mode.value;
+  const set = change => act(async () => { try { await api('scan', { enabled: here, mode: mode.value, key: scan.key, ...change }); } finally { await draw(); } });
+  const state = el('div', { className: scan.problem ? 'Sell' : 'dim' }, scan.problem ?? scan.progress);
+  if (scan.progress) setTimeout(async function refresh() {
+    if (!state.isConnected) return;
+    try { const s = await api('scan'); if (!s.progress) return void await draw(); state.textContent = s.progress; } catch { /* try again */ }
+    setTimeout(refresh, 1000);
+  }, 1000);
+  return [el('h2', {}, 'Scan items in the game'), el('div', { className: 'form' },
+    el('label', {}, `Scan with a key while playing ${mode.value === 'Seasonal' ? 'Seasonal' : mode.value === 'Pvp' ? 'PvP' : 'PvE'}`, el('input', { type: 'checkbox', checked: here, onchange: e => set({ enabled: e.target.checked }) })),
+    el('label', {}, 'Key', el('select', { onchange: e => set({ key: e.target.value }) }, scan.keys.map(k => el('option', { value: k, selected: k === scan.key }, k)))),
+    el('div', {}, 'Point at an item in your stash or a container and press the key. The answer shows in the Live tab. The game must run in borderless mode. While this is on, no other program receives the key.'),
+    here && (scan.problem || scan.progress ? state : el('div', { className: 'Keep' }, `Ready. ${scan.itemCount.toLocaleString('en-US')} items can be recognised.`)))];
+}
 async function phoneSection() {
   const phone = await api('phone');
   const set = change => act(async () => { await api('phone', { enabled: phone.enabled, newKey: false, ...change }); await draw(); });

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TarkovConnector.Core\TarkovConnector.Core.csproj" />
+    <ProjectReference Include="..\..\src\TarkovConnector.Vision\TarkovConnector.Vision.csproj" />
   </ItemGroup>
 
 </Project>

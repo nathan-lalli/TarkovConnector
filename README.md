@@ -6,7 +6,7 @@ the hideout, sell it (and to whom), or leave it.
 It runs as a small local web app at <http://localhost:5178>, reachable only from the same PC unless you turn on phone access. Game data comes from the
 community-run [tarkov.dev JSON API](https://tarkov.dev/api). PvP, PvE and Seasonal progress are kept separately.
 
-It never touches the game: no memory reading, no network interception, no game login, no simulated input.
+It never touches the game: the only things it uses are log files and ordinary screenshots. No memory reading, no network interception, no game login, no simulated input.
 
 ## Run it on Windows
 
@@ -24,6 +24,7 @@ Needs the .NET 10 SDK.
     dotnet test
 
 - `src/TarkovConnector.Core`: game data, needs and sell advice. No UI or Windows dependencies.
+- `src/TarkovConnector.Vision`: recognises items in a screenshot. Runs anywhere.
 - `src/TarkovConnector.App`: local web server and page.
 
 ## How advice works
@@ -36,6 +37,19 @@ Needs the .NET 10 SDK.
   have unlocked a trader.
 - Seasonal flea prices are listed in euros and converted at the rate traders pay. The flea market counts as locked in
   Seasonal until you tick "I can sell on the flea market" in Settings.
+
+## Scan items in the game
+
+Turn on "Scan with a key" in Settings, in the mode you play, and run the game in borderless. The first time it downloads
+about 50 MB of item pictures. Then point at an item in your stash or a container and press the key (F8 unless you change
+it). The Live tab shows the answer, followed by the other items it recognises nearby, most useful first.
+
+Pressing the key takes one Windows screenshot, which is compared with tarkov.dev's pictures on your PC and then thrown
+away. Battlestate Games hasn't approved tools that read the screen, so using it is at your own risk.
+
+It says so when it isn't sure. Known weak spots: locked (hatched) items, items turned sideways with long names, and items
+whose picture on tarkov.dev differs from the game, such as Pile of meds. Prices are for the bare item: a weapon's
+attachments, remaining uses and stack sizes aren't read.
 
 ## Second monitor and phone
 
@@ -57,6 +71,6 @@ The logs cover tasks only. Level, traders, hideout and stash still have to be en
 
 1. ~~Game data, needs and sell advice, manual item search~~
 2. ~~Task progress from game logs~~
-3. Hotkey item scanning for use in raid
+3. ~~Hotkey item scanning for use in raid~~
 4. Stash scanning from screenshots
 5. Overlay on top of the game (needs borderless)

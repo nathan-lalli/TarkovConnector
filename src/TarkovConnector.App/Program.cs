@@ -25,6 +25,10 @@ builder.Services.AddSingleton(new PlayerStateStore(dataDirectory));
 builder.Services.AddSingleton<GameService>();
 builder.Services.AddSingleton(s => new LogTracker(s.GetRequiredService<GameService>(), dataDirectory, s.GetRequiredService<ILogger<LogTracker>>()));
 builder.Services.AddHostedService(s => s.GetRequiredService<LogTracker>());
+builder.Services.AddSingleton(new ItemImages(http, Path.Combine(dataDirectory, "images")));
+builder.Services.AddSingleton(s => new ItemScanner(s.GetRequiredService<GameService>(), s.GetRequiredService<ItemImages>(),
+    s.GetRequiredService<LiveFeed>(), dataDirectory, s.GetRequiredService<ILogger<ItemScanner>>()));
+builder.Services.AddHostedService(s => s.GetRequiredService<ItemScanner>());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 var app = builder.Build();
@@ -145,20 +149,35 @@ api.MapPut("/live/{id}", async (GameMode mode, string id, LiveChange change, Gam
 });
 app.MapGet("/api/live", async (string? seen, GameService game, LiveFeed feed) =>
 {
-    var (revision, entries) = feed.Current;
-    var version = $"{revision}-{game.Revision}";
+    var state = feed.Current;
+    var version = $"{state.Revision}-{game.Revision}";
     if (version == seen) return Results.NoContent();
     var items = new List<object>();
-    foreach (var byMode in entries.Select((e, i) => (e, i)).GroupBy(x => x.e.Mode))
+    foreach (var byMode in state.Entries.Select((e, i) => (e, i)).GroupBy(x => x.e.Mode))
         items.AddRange(await game.ReadAsync(byMode.Key, s =>
         {
             var advisor = s.Advisor();
-            return byMode.Where(x => s.Catalog.Items.ContainsKey(x.e.ItemId))
-                .Select(x => new { Order = x.i, x.e.Mode, x.e.FoundInRaid, Advice = Views.Advice(advisor.ForItem(s.Catalog.Items[x.e.ItemId], x.e.FoundInRaid)) })
-                .ToList();
+            return byMode.Where(x => s.Catalog.Items.ContainsKey(x.e.ItemId)).Select(x => new
+            {
+                Order = x.i, x.e.Mode, x.e.FoundInRaid, Advice = Views.Advice(advisor.ForItem(s.Catalog.Items[x.e.ItemId], x.e.FoundInRaid)),
+                Maybe = x.e.Maybe?.Where(s.Catalog.Items.ContainsKey).Select(id => Views.Brief(s.Catalog.Items[id])),
+            }).ToList();
         }));
-    return Results.Ok(new { Version = version, Items = items });
+    var around = state.Around is not { } near ? null : await game.ReadAsync(near.Mode, s =>
+    {
+        var advisor = s.Advisor();
+        return near.Items.Where(x => s.Catalog.Items.ContainsKey(x.ItemId)).GroupBy(x => x)
+            .Select(g => (Count: g.Count(), g.Key.FoundInRaid, Advice: advisor.ForItem(s.Catalog.Items[g.Key.ItemId], g.Key.FoundInRaid)))
+            .OrderBy(x => x.Advice.Verdict).ThenByDescending(x => x.Advice.Sell.PerSlot)
+            .Select(x => new { x.Count, x.FoundInRaid, Advice = Views.Advice(x.Advice) }).ToList();
+    });
+    return Results.Ok(new { Version = version, Items = items, Around = around, state.Message });
 });
+
+var scan = app.MapGroup("/api/scan");
+scan.MapGet("", (ItemScanner scanner) => scanner.Status);
+scan.MapPut("", async (ScanSettings settings, ItemScanner scanner) =>
+    await scanner.SetAsync(settings) is { } problem ? Results.BadRequest(problem) : Results.NoContent());
 
 app.MapGet("/api/phone", () => phone.Status());
 app.MapPut("/api/phone", async (PhoneChange change) =>

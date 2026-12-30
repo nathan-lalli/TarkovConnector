@@ -119,7 +119,8 @@ public sealed class PhoneAccess
             return;
         }
         // Settings that touch the PC itself can only be changed on the PC.
-        if (context.Request.Path.StartsWithSegments("/api/phone") || context.Request.Path.StartsWithSegments("/api/logs/folder"))
+        if (context.Request.Path.StartsWithSegments("/api/phone") || context.Request.Path.StartsWithSegments("/api/logs/folder")
+            || context.Request.Path.StartsWithSegments("/api/scan"))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             await context.Response.WriteAsync("Change this on your PC.");
