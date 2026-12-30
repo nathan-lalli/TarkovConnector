@@ -24,7 +24,6 @@ public static partial class Hotkey
         {
             try
             {
-                SetThreadDpiAwarenessContext(-4); // Per monitor: gives real pixels whatever the display scaling.
                 PeekMessage(out _, 0, 0, 0, 0); // Creates the queue, so that a quit message can't be missed.
                 if (!RegisterHotKey(0, 1, NoRepeat, F1 + (uint)int.Parse(key.AsSpan(1)) - 1))
                 {
@@ -70,8 +69,6 @@ public static partial class Hotkey
     [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PostThreadMessage(uint thread, uint message, nuint w, nint l);
-    [LibraryImport("user32.dll")]
-    private static partial nint SetThreadDpiAwarenessContext(nint context);
     [LibraryImport("kernel32.dll")]
     private static partial uint GetCurrentThreadId();
 }

@@ -80,6 +80,17 @@ public sealed class VisionTests(VisionTests.Fixture fixture) : IClassFixture<Vis
     }
 
     [Fact]
+    public void A_tooltip_over_the_item_calls_for_another_look()
+    {
+        var screen = Screen(1, ("Alpha", 0, 0), ("Bravo", 1, 0), ("Charlie", 0, 1));
+        var (x, y) = Middle(1, 0, 0);
+        Assert.True(Recognizer.Locate(screen, x, y).Item!.Clear);
+        for (var ty = (int)y - 34; ty < y - 6; ty++)
+            for (var tx = (int)x - 90; tx < x + 90; tx++) screen.Rgb.AsSpan((ty * screen.Width + tx) * 3, 3).Fill(8);
+        Assert.False(Recognizer.Locate(screen, x, y).Item is { Clear: true });
+    }
+
+    [Fact]
     public void Lists_everything_in_the_grid_including_repeats()
     {
         var (x, y) = Middle(1, 0, 0);

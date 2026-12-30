@@ -10,11 +10,35 @@ namespace TarkovConnector.App;
 public static partial class ScreenCapture
 {
     private const uint NearestMonitor = 2, CopySource = 0x00CC0020;
+    private const nint PerMonitor = -4;
 
-    /// <returns>The picture and where the pointer is in it. The calling thread must be DPI aware.</returns>
+    /// <returns>The picture and where the pointer is in it.</returns>
     public static (Raster Screen, int X, int Y) UnderCursor()
     {
-        Check(GetCursorPos(out var cursor));
+        var (x, y) = Pointer();
+        return At(x, y);
+    }
+
+    /// <summary>Where the pointer is on the desktop, in real pixels.</summary>
+    public static (int X, int Y) Pointer()
+    {
+        var before = SetThreadDpiAwarenessContext(PerMonitor);
+        try { Check(GetCursorPos(out var cursor)); return (cursor.X, cursor.Y); }
+        finally { SetThreadDpiAwarenessContext(before); }
+    }
+
+    /// <summary>Takes a picture of the monitor that shows a point of the desktop.</summary>
+    /// <returns>The picture and where the point is in it.</returns>
+    public static (Raster Screen, int X, int Y) At(int x, int y)
+    {
+        // Without this, Windows gives scaled coordinates when display scaling is on.
+        var before = SetThreadDpiAwarenessContext(PerMonitor);
+        try { return Capture(new Point { X = x, Y = y }); }
+        finally { SetThreadDpiAwarenessContext(before); }
+    }
+
+    private static (Raster Screen, int X, int Y) Capture(Point cursor)
+    {
         var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
         Check(GetMonitorInfo(MonitorFromPoint(cursor, NearestMonitor), ref info));
         var (left, top) = (info.Monitor.Left, info.Monitor.Top);
@@ -58,6 +82,8 @@ public static partial class ScreenCapture
         public int XPerMeter, YPerMeter; public uint Used, Important;
     }
 
+    [LibraryImport("user32.dll")]
+    private static partial nint SetThreadDpiAwarenessContext(nint context);
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetCursorPos(out Point point);

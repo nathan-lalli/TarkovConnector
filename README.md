@@ -44,8 +44,11 @@ Turn on "Scan with a key" in Settings, in the mode you play, and run the game in
 about 50 MB of item pictures. Then point at an item in your stash or a container and press the key (F8 unless you change
 it). The Live tab shows the answer, followed by the other items it recognises nearby, most useful first.
 
-Pressing the key takes one Windows screenshot, which is compared with tarkov.dev's pictures on your PC and then thrown
-away. Battlestate Games hasn't approved tools that read the screen, so using it is at your own risk.
+If the game's tooltip covers the item, move the mouse off it after pressing the key. For three seconds the app looks at the
+same spot again whenever the mouse moves, so the tooltip is out of the way.
+
+Pressing the key takes a Windows screenshot, or a few if the first isn't clear. They are compared with tarkov.dev's pictures on your PC
+and then thrown away. Battlestate Games hasn't approved tools that read the screen, so using it is at your own risk.
 
 It says so when it isn't sure. Known weak spots: locked (hatched) items, items turned sideways with long names, and items
 whose picture on tarkov.dev differs from the game, such as Pile of meds. Prices are for the bare item: a weapon's

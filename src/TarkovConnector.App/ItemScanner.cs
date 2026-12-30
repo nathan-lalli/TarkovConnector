@@ -95,30 +95,63 @@ public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed fe
     [SupportedOSPlatform("windows")]
     private async Task FollowKeyAsync(ItemRecognizer recognizer, ScanSettings settings, CancellationToken ct)
     {
-        // One scan at a time: presses during a scan are dropped rather than queued.
-        var busy = 0;
+        using var gate = new SemaphoreSlim(1, 1);
+        var latest = new CancellationTokenSource();
         var pressed = Hotkey.ListenAsync(settings.Key, () =>
         {
-            if (Interlocked.Exchange(ref busy, 1) == 1) return;
+            // A new press replaces whatever the previous one was still doing.
+            latest.Cancel();
+            var mine = (latest = CancellationTokenSource.CreateLinkedTokenSource(ct)).Token;
             try
             {
-                var (screen, x, y) = ScreenCapture.UnderCursor();
-                _ = Task.Run(() =>
+                var (px, py) = ScreenCapture.Pointer();
+                var (screen, x, y) = ScreenCapture.At(px, py);
+                _ = Task.Run(async () =>
                 {
-                    try { Scan(recognizer, settings.Mode, screen, x, y); }
+                    try
+                    {
+                        await gate.WaitAsync(mine);
+                        try { await ScanAsync(recognizer, settings.Mode, screen, x, y, new SecondLook((px, py), 40 * screen.Height / 1080).NextAsync, mine); }
+                        finally { gate.Release(); }
+                    }
+                    catch (Exception) when (mine.IsCancellationRequested) { }
                     catch (Exception e) { log.LogError(e, "Scan failed"); feed.Say("The scan failed. Try again."); }
-                    finally { Volatile.Write(ref busy, 0); }
                 }, CancellationToken.None);
             }
             catch (Exception e)
             {
-                Volatile.Write(ref busy, 0);
                 log.LogError(e, "Could not capture the screen");
                 feed.Say("Couldn't take a picture of the screen.");
             }
         }, ct);
         if (!pressed.IsCompleted) Report(ct, null, null);
         await pressed;
+        await latest.CancelAsync();
+        await gate.WaitAsync(CancellationToken.None); // Let a running scan finish before its gate goes away.
+    }
+
+    /// <summary>Pictures the same spot again each time the pointer moves away, which takes the game's tooltip with it.</summary>
+    [SupportedOSPlatform("windows")]
+    private sealed class SecondLook((int X, int Y) start, int step)
+    {
+        private readonly long _until = Environment.TickCount64 + 3000;
+        private readonly (int X, int Y) _origin = start;
+        private (int X, int Y) _last = start;
+
+        /// <returns>A new picture, or null once it is no longer worth waiting.</returns>
+        public async Task<Raster?> NextAsync(CancellationToken ct)
+        {
+            while (Environment.TickCount64 < _until)
+            {
+                await Task.Delay(30, ct);
+                var (px, py) = ScreenCapture.Pointer();
+                if (Math.Max(Math.Abs(px - _last.X), Math.Abs(py - _last.Y)) < step) continue;
+                _last = (px, py);
+                await Task.Delay(60, ct); // Give the game a few frames to hide the tooltip.
+                return ScreenCapture.At(_origin.X, _origin.Y).Screen;
+            }
+            return null;
+        }
     }
 
     /// <summary>Downloads missing pictures and loads them for comparison.</summary>
@@ -138,17 +171,36 @@ public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed fe
     }
 
     /// <summary>Shows the pointed-at item first, then what lies around it.</summary>
-    public void Scan(ItemRecognizer recognizer, GameMode mode, Raster screen, double x, double y)
+    /// <param name="lookAgain">Gives another picture of the same spot, or null to settle for what was seen so far.</param>
+    public async Task ScanAsync(
+        ItemRecognizer recognizer, GameMode mode, Raster screen, double x, double y, Func<CancellationToken, Task<Raster?>> lookAgain, CancellationToken ct)
     {
         var at = recognizer.Locate(screen, x, y);
-        if (at.Item is not { } item)
+        ct.ThrowIfCancellationRequested();
+        if (at.Item is not { Clear: true })
         {
-            feed.Say("Point at the middle of an item in your stash or a container, then press the key again.");
-            return;
+            const string hint = "Move the mouse off the item so its tooltip goes away. The app will look again.";
+            // A clear match later replaces this. Anything less only does if it is better.
+            if (at.Item is { Confident: true } likely) Show(likely); else feed.Say(hint);
+            while (at.Item is not { Clear: true } && await lookAgain(ct) is { } again)
+            {
+                var next = recognizer.Locate(again, x, y);
+                ct.ThrowIfCancellationRequested();
+                if (next.Item is { } better && better.Score > (at.Item?.Score ?? 0)) at = next;
+            }
+            if (at.Item is null)
+            {
+                feed.Say("Point at the middle of an item in your stash or a container, then press the key again.");
+                return;
+            }
         }
-        feed.Show(new LiveFeed.Entry(mode, item.ItemId, item.FoundInRaid, item.Confident ? null : item.Alternatives));
+        Show(at.Item!);
+        var item = at.Item!;
         var around = recognizer.Surroundings(at).Where(i => (i.Left, i.Top) != (item.Left, item.Top)).Select(i => (i.ItemId, i.FoundInRaid)).ToList();
+        ct.ThrowIfCancellationRequested();
         if (around.Count > 0) feed.ShowAround(new LiveFeed.Nearby(mode, around));
+
+        void Show(FoundItem i) => feed.Show(new LiveFeed.Entry(mode, i.ItemId, i.FoundInRaid, i.Confident ? null : i.Alternatives));
     }
 
     private void Report(CancellationToken current, string? progress, string? problem)

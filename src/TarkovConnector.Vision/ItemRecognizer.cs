@@ -3,10 +3,11 @@ using TarkovConnector.Core;
 
 namespace TarkovConnector.Vision;
 
-/// <param name="Confident">False when the match is weak and another item is nearly as good.</param>
+/// <param name="Confident">False when the match is poor, or weak with another item nearly as good.</param>
+/// <param name="Clear">False when something such as a tooltip may be covering the item, so another look could do better.</param>
 /// <param name="Alternatives">Next best items, best first.</param>
 public sealed record FoundItem(
-    string ItemId, int Left, int Top, int Width, int Height, float Score, bool Confident, IReadOnlyList<string> Alternatives, bool FoundInRaid);
+    string ItemId, int Left, int Top, int Width, int Height, float Score, bool Confident, bool Clear, IReadOnlyList<string> Alternatives, bool FoundInRaid);
 
 /// <summary>Where a scan was aimed, and the item found there, if one was recognised.</summary>
 public sealed class Located
@@ -28,7 +29,7 @@ public sealed class ItemRecognizer
     /// <summary>The middle of the label positions tried, and the most that moving off it is taken to improve a match.</summary>
     private const int LabelCentre = 4;
     private const float LabelNudgeGain = .4f;
-    private const float Minimum = .45f, Sure = .6f, SureLead = .08f, SureInGrid = .58f;
+    private const float Minimum = .45f, Sure = .6f, SureLead = .08f, SureInGrid = .58f, Clear = .65f, LeadCounts = .57f;
 
     private sealed record Group(int W, int H, string[] Ids, float[] Icons, float[] Labels)
     {
@@ -188,6 +189,6 @@ public sealed class ItemRecognizer
     }
 
     private static FoundItem ToItem(Raster image, Match m) => new(m.Best[0].Id, m.X, m.Y, m.Group.W, m.Group.H, m.Score,
-        m.Score >= Sure || m.Score - (m.Best.Length > 1 ? m.Best[1].Score : 0) >= SureLead,
+        m.Score >= Sure || (m.Score >= LeadCounts && m.Score - (m.Best.Length > 1 ? m.Best[1].Score : 0) >= SureLead), m.Score >= Clear,
         [.. m.Best.Skip(1).Select(b => b.Id)], Tile.HasTick(image, m.X + Tile.Cell * m.Group.W, m.Y + Tile.Cell * m.Group.H));
 }

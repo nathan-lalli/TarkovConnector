@@ -48,7 +48,7 @@ let liveVersion = null;
 const verdictText = v => v === 'KeepForLater' ? 'Keep for later' : v;
 const worth = a => a.sell.best && `${rub(a.sell.best.netRub)} · ${rub(a.sell.perSlot)} per slot`;
 function liveContent({ items, around, message }) {
-  const problem = message && el('div', { className: 'card' }, el('div', { className: 'verdict' }, 'Not recognised'), el('p', {}, message));
+  const problem = message && el('div', { className: 'card' }, el('div', { className: 'verdict' }, "Can't make out that item"), el('p', {}, message));
   if (!items.length) return [problem || el('div', { className: 'card' }, el('div', { className: 'verdict' }, 'Nothing checked yet'),
     el('p', {}, 'Look up an item on any device, or scan one in the game, and the answer shows up here.'))];
   const [{ advice: a, foundInRaid, mode: m, maybe }, ...rest] = items.sort((x, y) => x.order - y.order);
