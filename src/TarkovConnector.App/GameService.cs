@@ -32,6 +32,19 @@ public sealed class GameService(TarkovDevClient client, PlayerStateStore store, 
         finally { data.Lock.Release(); }
     }
 
+    /// <summary>How far this mode's logs are applied. Doesn't need game data, so it never waits for a download.</summary>
+    public async Task<(string? ProfileId, DateTime? Through)> LogPositionAsync(GameMode mode)
+    {
+        var data = _modes[mode];
+        await data.Lock.WaitAsync();
+        try
+        {
+            data.Player ??= store.Load(mode);
+            return (data.Player.LogProfileId, data.Player.LogsAppliedThrough);
+        }
+        finally { data.Lock.Release(); }
+    }
+
     public async Task UpdateAsync(GameMode mode, Action<Snapshot> change)
     {
         var data = _modes[mode];

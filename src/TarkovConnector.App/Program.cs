@@ -18,6 +18,8 @@ http.DefaultRequestHeaders.UserAgent.ParseAdd("eft-companion/1.0");
 builder.Services.AddSingleton(new TarkovDevClient(http, Path.Combine(dataDirectory, "cache")));
 builder.Services.AddSingleton(new PlayerStateStore(dataDirectory));
 builder.Services.AddSingleton<GameService>();
+builder.Services.AddSingleton(s => new LogTracker(s.GetRequiredService<GameService>(), dataDirectory, s.GetRequiredService<ILogger<LogTracker>>()));
+builder.Services.AddHostedService(s => s.GetRequiredService<LogTracker>());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 var app = builder.Build();
@@ -129,6 +131,14 @@ api.MapPut("/traders/{id}", async (GameMode mode, string id, LevelChange change,
     return valid ? Results.NoContent() : Results.BadRequest("Unknown trader or level.");
 });
 
+var logs = app.MapGroup("/api/logs");
+logs.MapGet("/status", (LogTracker tracker) => tracker.Status);
+logs.MapPut("/folder", async (LogFolderChange change, LogTracker tracker) =>
+    await tracker.SetFolderAsync(change.Folder) is { } problem ? Results.BadRequest(problem) : Results.NoContent());
+logs.MapGet("/preview/{mode}", (GameMode mode, DateTime? since, LogTracker tracker) => tracker.PreviewAsync(mode, since));
+logs.MapPut("/import/{mode}", async (GameMode mode, LogImportRequest request, LogTracker tracker) =>
+    await tracker.ImportAsync(mode, request.Since, request.ClearTasks) is { } problem ? Results.BadRequest(problem) : Results.NoContent());
+
 if (OperatingSystem.IsWindows())
     app.Lifetime.ApplicationStarted.Register(() =>
         Process.Start(new ProcessStartInfo(app.Urls.First()) { UseShellExecute = true })?.Dispose());
@@ -137,6 +147,8 @@ app.Run();
 
 internal sealed record TaskChange(string Status);
 internal sealed record ObjectiveChange(int Done);
+internal sealed record LogFolderChange(string? Folder);
+internal sealed record LogImportRequest(DateTime? Since, bool ClearTasks);
 internal sealed record LevelChange(int Level);
 internal sealed record Settings(int Level, string? Faction, bool FleaOpen, bool RefsBuilders, int MinValuePerSlot)
 {

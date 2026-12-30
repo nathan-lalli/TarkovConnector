@@ -14,7 +14,7 @@ let tab = 'Lookup', shown = null, lookup = { q: '', fir: true, id: null }, taskF
 let drawing = 0;
 
 async function api(path, body) {
-  const r = await fetch(`/api/${mode.value}/${path}`, body === undefined ? {} :
+  const r = await fetch(path.startsWith('logs/') ? `/api/${path}` : `/api/${mode.value}/${path}`, body === undefined ? {} :
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) {
     const text = await r.text();
@@ -115,7 +115,7 @@ const views = {
         Array.from({ length: s.maxLevel + 1 }, (_, i) => el('option', { value: i, selected: i === s.level }, i ? `Level ${i}` : 'Not built')))))))];
   },
   async Settings() {
-    const { settings: s, traders } = shown;
+    const { settings: s, traders } = shown, logs = await logSection();
     const save = change => act(async () => { Object.assign(s, change); try { await api('settings', s); } finally { await overview(); } });
     const check = (key, text) => el('label', {}, text, el('input', { type: 'checkbox', checked: s[key], onchange: e => save({ [key]: e.target.checked }) }));
     return [el('div', { className: 'form' },
@@ -127,9 +127,52 @@ const views = {
       mode.value === 'Seasonal' && check('refsBuilders', "I picked the Ref's Builders perk (hideout costs GP coins and medals)")),
       el('h2', {}, 'Trader loyalty levels'), el('div', { className: 'form' }, traders.map(t => el('label', {}, t.name,
         el('select', { onchange: e => act(async () => { try { await api('traders/' + t.id, { level: +e.target.value }); } finally { await overview(); } }) },
-          Array.from({ length: t.maxLevel }, (_, i) => el('option', { value: i + 1, selected: i + 1 === t.level }, `Level ${i + 1}`))))))];
+          Array.from({ length: t.maxLevel }, (_, i) => el('option', { value: i + 1, selected: i + 1 === t.level }, `Level ${i + 1}`)))))), ...logs];
   },
 };
+
+async function logSection() {
+  const status = await api('logs/status');
+  const folder = el('input', { type: 'text', value: status.customFolder ?? '', placeholder: 'Found automatically', size: 44 });
+  const since = el('input', { type: 'date' }), clear = el('input', { type: 'checkbox' }), result = el('div');
+  const preview = () => act(async () => {
+    const p = await api(`logs/preview/${mode.value}` + (since.value ? `?since=${since.value}` : ''));
+    clear.checked = p.newCharacter;
+    if (!p.characterSeen) return result.replaceChildren(el('p', {}, 'The logs have no character for this mode.'));
+    result.replaceChildren(
+      el('p', {}, `Found ${p.summary.finished} finished, ${p.summary.started} started and ${p.summary.failed} failed tasks`
+        + (p.first ? ` from ${new Date(p.first).toLocaleDateString()} to ${new Date(p.last).toLocaleDateString()}.` : '.')
+        + (p.summary.unrecognised ? ` Skipping ${p.summary.unrecognised} others, such as daily tasks.` : '')),
+      p.newCharacter && el('p', {}, 'This is a different character from the one you imported before.'),
+      el('label', { className: 'row' }, clear, 'Clear my current task progress first'),
+      el('button', { onclick: () => act(async () => {
+        await api('logs/import/' + mode.value, { since: since.value || null, clearTasks: clear.checked });
+        await draw();
+      }) }, 'Import these tasks'));
+  });
+  return [el('h2', {}, 'Game logs'), el('div', { className: 'form' },
+    el('div', {}, status.folder ? `Reading ${status.folder}` : "The game's log folder wasn't found. Enter the game's install folder below.",
+      status.tracking.includes(mode.value) && ' · Keeping your tasks up to date automatically'),
+    status.problem && el('div', { className: 'Sell' }, status.problem),
+    el('label', {}, 'Game or log folder', folder),
+    el('div', { className: 'row' }, el('button', { onclick: () => act(async () => { await api('logs/folder', { folder: folder.value.trim() || null }); await draw(); }) }, 'Save folder')),
+    el('label', {}, 'Only use logs since (optional)', since),
+    el('div', { className: 'row' }, el('button', { disabled: !status.folder, onclick: preview }, `Check logs for ${mode.selectedOptions[0].text}`)), result)];
+}
+let logRevision = null;
+/** Shows log updates as they happen, without redrawing under someone who is typing. */
+async function pollLogs() {
+  try {
+    const s = await api('logs/status');
+    if (logRevision !== null && s.revision !== logRevision) {
+      $('#notice').textContent = s.lastUpdate ?? '';
+      if (tab !== 'Settings' && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) await draw();
+    }
+    logRevision = s.revision;
+    if (s.problem) $('#notice').textContent = s.problem;
+  } catch { /* The app was closed; the next action will say so. */ }
+}
+setInterval(pollLogs, 5000);
 
 async function overview() {
   shown = await api('overview');

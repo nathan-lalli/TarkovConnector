@@ -30,6 +30,18 @@ public sealed class PlayerState
     public Dictionary<string, int> TraderLevels { get; set; } = [];
     public Dictionary<string, int> HideoutLevels { get; set; } = [];
     public Dictionary<string, StashCount> Stash { get; set; } = [];
+    /// <summary>Game log entries up to this time are already applied. Null until the first import.</summary>
+    public DateTime? LogsAppliedThrough { get; set; }
+    /// <summary>The character those log entries belong to.</summary>
+    public string? LogProfileId { get; set; }
+
+    public void ClearTasks()
+    {
+        ActiveTasks.Clear();
+        CompletedTasks.Clear();
+        FailedTasks.Clear();
+        ObjectiveProgress.Clear();
+    }
 
     /// <summary>Marks a task complete along with every task that must have been completed before it.</summary>
     public void CompleteTask(Catalog catalog, string taskId)

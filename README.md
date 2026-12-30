@@ -37,10 +37,18 @@ Needs the .NET 10 SDK.
 - Seasonal flea prices are listed in euros and converted at the rate traders pay. The flea market counts as locked in
   Seasonal until you tick "I can sell on the flea market" in Settings.
 
+## Task progress from game logs
+
+In Settings, press "Check logs", review what was found, then import. After that the app follows the logs while it runs
+and catches up on anything it missed when it starts. It uses only the newest character in each mode, so an old season's
+tasks aren't mixed in. It never un-completes a task and it applies each log entry once, so your own corrections stick.
+
+The logs cover tasks only. Level, traders, hideout and stash still have to be entered by hand.
+
 ## Roadmap
 
 1. ~~Game data, needs and sell advice, manual item search~~
-2. TarkovTracker import and game log syncing
+2. ~~Task progress from game logs~~
 3. Hotkey item scanning for use in raid
 4. Stash scanning from screenshots
 5. Overlay and phone view
