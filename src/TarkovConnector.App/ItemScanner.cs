@@ -10,8 +10,11 @@ public sealed record ScanSettings(bool Enabled, GameMode Mode, string Key);
 public sealed record ScanStatus(
     bool Enabled, GameMode Mode, string Key, IReadOnlyList<string> Keys, int ItemCount, string? Progress, string? Problem);
 
-/// <summary>Names the item under the mouse pointer when a key is pressed, using only a picture of the screen.</summary>
-public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed feed, string dataDirectory, ILogger<ItemScanner> log) : BackgroundService
+/// <summary>
+/// Names the item under the mouse pointer when a key is pressed, using only a picture of the screen. On the page arrows
+/// of the game's item search it reads the whole page into the stash scan instead.
+/// </summary>
+public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed feed, StashScan stash, string dataDirectory, ILogger<ItemScanner> log) : BackgroundService
 {
     private readonly string _file = Path.Combine(dataDirectory, "scan.json");
     private readonly SemaphoreSlim _saving = new(1, 1);
@@ -170,11 +173,21 @@ public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed fe
         return recognizer;
     }
 
-    /// <summary>Shows the pointed-at item first, then what lies around it.</summary>
+    /// <summary>Reads a page of the item search, or shows the pointed-at item first and then what lies around it.</summary>
     /// <param name="lookAgain">Gives another picture of the same spot, or null to settle for what was seen so far.</param>
     public async Task ScanAsync(
         ItemRecognizer recognizer, GameMode mode, Raster screen, double x, double y, Func<CancellationToken, Task<Raster?>> lookAgain, CancellationToken ct)
     {
+        if (recognizer.ReadSearchPage(screen, x, y) is { } page)
+        {
+            var money = await game.ReadAsync(mode, s => s.Catalog.Items.Values.Where(i => i.IsMoney).Select(i => i.Id).ToHashSet());
+            ct.ThrowIfCancellationRequested();
+            var added = stash.Add(mode, page, money.Contains);
+            feed.Say($"{added.Items} items{(added.Unsure > 0 ? $", {added.Unsure} to check" : "")}. "
+                + "Go to the next page and press the key again, or open the Stash tab to finish.",
+                added.Again ? $"Page {added.Page} read again" : $"Page {added.Page} added");
+            return;
+        }
         var at = recognizer.Locate(screen, x, y);
         ct.ThrowIfCancellationRequested();
         if (at.Item is not { Clear: true })

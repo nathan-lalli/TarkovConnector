@@ -15,7 +15,7 @@ public sealed class VisionTests(VisionTests.Fixture fixture) : IClassFixture<Vis
     public sealed class Fixture
     {
         public ItemRecognizer Recognizer { get; } = new(
-            Kinds.Select(k => new Item(k.Id, k.Id, k.Id, "", k.W, k.H, 1, new HashSet<string>(), 0, null, null, [])), id => Png(Reference(id)));
+            Kinds.Select(k => new Item(k.Id, k.Id, k.Id, "", k.W, k.H, 1, new HashSet<string>(), 0, null, null, [])).ToList(), id => Png(Reference(id)));
     }
     private ItemRecognizer Recognizer => fixture.Recognizer;
 
@@ -88,6 +88,30 @@ public sealed class VisionTests(VisionTests.Fixture fixture) : IClassFixture<Vis
         for (var ty = (int)y - 34; ty < y - 6; ty++)
             for (var tx = (int)x - 90; tx < x + 90; tx++) screen.Rgb.AsSpan((ty * screen.Width + tx) * 3, 3).Fill(8);
         Assert.False(Recognizer.Locate(screen, x, y).Item is { Clear: true });
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(150, 21)] // The window has been dragged.
+    public void Reads_a_page_of_the_search_window(int dx, int dy)
+    {
+        using var screen = new SKBitmap(1920, 1080);
+        using (var canvas = new SKCanvas(screen))
+        {
+            canvas.Clear(new SKColor(12, 12, 13));
+            using var title = SKBitmap.Decode(typeof(ItemRecognizer).Assembly.GetManifestResourceStream("search-title.png"));
+            canvas.DrawBitmap(title, 565 + dx, 68 + dy, SKSamplingOptions.Default);
+            foreach (var (id, column, row) in new[] { ("Alpha", 0, 0), ("Echo", 1, 0), ("Delta", 3, 0), ("Charlie", 3, 1), ("Foxtrot", 0, 1) })
+            {
+                using var item = Reference(id);
+                canvas.DrawBitmap(item, 574 + dx + column * Cell, 127 + dy + row * Cell, SKSamplingOptions.Default);
+            }
+        }
+        var image = Raster.Decode(screen.Encode(SKEncodedImageFormat.Png, 100).ToArray())!;
+        var page = Recognizer.ReadSearchPage(image, 940 + dx, 900 + dy);
+        Assert.Equal(["Alpha", "Echo", "Delta", "Foxtrot", "Charlie"], page!.Select(t => t.Best[0]));
+        Assert.All(page!, t => Assert.Equal(1, t.Count));
+        Assert.Null(Recognizer.ReadSearchPage(image, 700 + dx, 300 + dy)); // Pointing at an item instead.
     }
 
     [Fact]

@@ -19,6 +19,22 @@ public sealed class Raster(int width, int height, float[] rgb)
         return bitmap is null ? null : FromBgra(bitmap.GetPixelSpan(), bitmap.Width, bitmap.Height, bitmap.RowBytes);
     }
 
+    /// <summary>Encodes part of the image as a PNG.</summary>
+    public byte[] ToPng(int left, int top, int partWidth, int partHeight)
+    {
+        using var bitmap = new SKBitmap(partWidth, partHeight, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        for (var y = 0; y < partHeight; y++)
+            for (var x = 0; x < partWidth; x++)
+            {
+                var o = ((top + y) * width + left + x) * 3;
+                bitmap.SetPixel(x, y, new SKColor(Channel(rgb[o]), Channel(rgb[o + 1]), Channel(rgb[o + 2])));
+            }
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+
+        static byte Channel(float v) => (byte)Math.Clamp(v + .5f, 0, 255);
+    }
+
     public static Raster FromBgra(ReadOnlySpan<byte> pixels, int width, int height, int stride)
     {
         var result = new Raster(width, height);
@@ -86,6 +102,15 @@ public sealed class Raster(int width, int height, float[] rgb)
             for (var x = 0; x < width; x++)
                 rgb.AsSpan((y * width + x) * 3, 3).CopyTo(result.Rgb.AsSpan((x * height + height - 1 - y) * 3, 3));
         return result;
+    }
+
+    /// <summary>Brightness between pixels.</summary>
+    public float Luma(float x, float y)
+    {
+        var (left, top) = ((int)MathF.Floor(x), (int)MathF.Floor(y));
+        var (fx, fy) = (x - left, y - top);
+        return (Luma(left, top) * (1 - fx) + Luma(left + 1, top) * fx) * (1 - fy)
+            + (Luma(left, top + 1) * (1 - fx) + Luma(left + 1, top + 1) * fx) * fy;
     }
 
     public float Luma(int x, int y)

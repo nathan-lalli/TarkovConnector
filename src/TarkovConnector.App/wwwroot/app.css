@@ -30,3 +30,6 @@ figure { margin:0 } figure img { display:block; border-radius:6px }
 .lost { opacity:.4 }
 @media (max-width:600px) { header { padding:8px 12px } main { padding:10px 12px 40px } nav { order:3; flex-basis:100% } nav button { padding:6px 8px } }
 .live .maybe { margin-top:10px; font-size:17px } .live.unsure .verdict { font-size:22px }
+.ask { display:flex; gap:14px; align-items:flex-start; margin:8px 0 } .ask > img { max-width:200px; max-height:130px } .ask .item img { width:32px; height:32px }
+.ask > div { min-width:0; flex:1 }
+.question { margin:8px 0 } .question img { max-width:200px; max-height:130px } .question .item img { width:32px; height:32px }

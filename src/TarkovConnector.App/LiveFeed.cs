@@ -10,10 +10,10 @@ public sealed class LiveFeed
     public sealed record Entry(GameMode Mode, string ItemId, bool FoundInRaid, IReadOnlyList<string>? Maybe = null);
     /// <summary>Items lying next to the one that was scanned.</summary>
     public sealed record Nearby(GameMode Mode, IReadOnlyList<(string ItemId, bool FoundInRaid)> Items);
-    public sealed record State(int Revision, IReadOnlyList<Entry> Entries, Nearby? Around, string? Message);
+    public sealed record State(int Revision, IReadOnlyList<Entry> Entries, Nearby? Around, string? Title, string? Message);
 
     private readonly Lock _lock = new();
-    private State _state = new(0, [], null, null);
+    private State _state = new(0, [], null, null, null);
 
     public State Current { get { lock (_lock) return _state; } }
 
@@ -22,7 +22,7 @@ public sealed class LiveFeed
         lock (_lock)
         {
             var rest = _state.Entries.Where(e => (e.Mode, e.ItemId) != (entry.Mode, entry.ItemId)).Take(Limit - 1);
-            _state = new State(_state.Revision + 1, [entry, .. rest], null, null);
+            _state = new State(_state.Revision + 1, [entry, .. rest], null, null, null);
         }
     }
 
@@ -31,9 +31,9 @@ public sealed class LiveFeed
         lock (_lock) _state = _state with { Revision = _state.Revision + 1, Around = around };
     }
 
-    /// <summary>Tells the player something went wrong, until the next item is shown.</summary>
-    public void Say(string message)
+    /// <summary>Tells the player something, until the next item is shown.</summary>
+    public void Say(string message, string title = "Can't make out that item")
     {
-        lock (_lock) _state = _state with { Revision = _state.Revision + 1, Around = null, Message = message };
+        lock (_lock) _state = _state with { Revision = _state.Revision + 1, Around = null, Title = title, Message = message };
     }
 }

@@ -17,6 +17,7 @@ var phoneEndpoint = new PhoneEndpointConfiguration();
 ((IConfigurationBuilder)builder.Configuration).Add(phoneEndpoint);
 var phone = new PhoneAccess(dataDirectory, phoneEndpoint);
 builder.Services.AddSingleton<LiveFeed>();
+builder.Services.AddSingleton<StashScan>();
 
 var http = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(60) };
 http.DefaultRequestHeaders.UserAgent.ParseAdd("eft-companion/1.0");
@@ -27,7 +28,7 @@ builder.Services.AddSingleton(s => new LogTracker(s.GetRequiredService<GameServi
 builder.Services.AddHostedService(s => s.GetRequiredService<LogTracker>());
 builder.Services.AddSingleton(new ItemImages(http, Path.Combine(dataDirectory, "images")));
 builder.Services.AddSingleton(s => new ItemScanner(s.GetRequiredService<GameService>(), s.GetRequiredService<ItemImages>(),
-    s.GetRequiredService<LiveFeed>(), dataDirectory, s.GetRequiredService<ILogger<ItemScanner>>()));
+    s.GetRequiredService<LiveFeed>(), s.GetRequiredService<StashScan>(), dataDirectory, s.GetRequiredService<ILogger<ItemScanner>>()));
 builder.Services.AddHostedService(s => s.GetRequiredService<ItemScanner>());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -171,13 +172,59 @@ app.MapGet("/api/live", async (string? seen, GameService game, LiveFeed feed) =>
             .OrderBy(x => x.Advice.Verdict).ThenByDescending(x => x.Advice.Sell.PerSlot)
             .Select(x => new { x.Count, x.FoundInRaid, Advice = Views.Advice(x.Advice) }).ToList();
     });
-    return Results.Ok(new { Version = version, Items = items, Around = around, state.Message });
+    return Results.Ok(new { Version = version, Items = items, Around = around, state.Title, state.Message });
 });
 
 var scan = app.MapGroup("/api/scan");
 scan.MapGet("", (ItemScanner scanner) => scanner.Status);
 scan.MapPut("", async (ScanSettings settings, ItemScanner scanner) =>
     await scanner.SetAsync(settings) is { } problem ? Results.BadRequest(problem) : Results.NoContent());
+
+scan.MapGet("/stash", async (int? seen, StashScan stash, GameService game) =>
+{
+    var state = stash.Current;
+    if (state.Revision == seen) return Results.NoContent();
+    return await game.ReadAsync(state.Mode, s =>
+    {
+        object? Known(string id) => s.Catalog.Items.TryGetValue(id, out var item) ? Views.Brief(item) : null;
+        return Results.Ok(new
+        {
+            state.Revision, state.Mode, state.Pages,
+            Items = state.Items.Where(i => s.Catalog.Items.ContainsKey(i.Key)).OrderBy(i => s.Catalog.Items[i.Key].Name, StringComparer.Ordinal)
+                .Select(i => new { Item = Known(i.Key), Count = i.Value }),
+            Unsure = state.Unsure.Select(q => new { q.Key, q.Tiles, Pictures = q.Pictures.Select(Picture), Candidates = q.Candidates.Select(Known).Where(c => c is not null) }),
+            UnreadCounts = state.UnreadCounts.Select(q => new { q.Id, Item = Known(q.ItemId), Picture = Picture(q.Picture) }),
+        });
+    });
+    static string Picture(byte[] png) => "data:image/png;base64," + Convert.ToBase64String(png);
+});
+scan.MapPut("/stash/answer", async (StashAnswer answer, StashScan stash, GameService game) =>
+{
+    if (answer.ItemId is { } id && !await game.ReadAsync(stash.Current.Mode, s => s.Catalog.Items.ContainsKey(id))) return Results.NotFound();
+    stash.Answer(answer.Key, answer.ItemId);
+    return Results.NoContent();
+});
+scan.MapPut("/stash/count", (StashCountAnswer answer, StashScan stash) =>
+{
+    if (answer.Count < 0) return Results.BadRequest("Counts can't be negative.");
+    stash.AnswerCount(answer.Id, answer.Count);
+    return Results.NoContent();
+});
+scan.MapPut("/stash/clear", (StashClear _, StashScan stash) => { stash.Clear(); return Results.NoContent(); });
+scan.MapPut("/stash/save", async (StashSave save, StashScan stash, GameService game) =>
+{
+    var state = stash.Current;
+    // Save exactly what the player was looking at.
+    if (state.Revision != save.Revision) return Results.Conflict("The scan changed. Check it again, then save.");
+    if (state.Items.Count == 0) return Results.BadRequest("There is nothing to save yet.");
+    await game.UpdateAsync(state.Mode, s =>
+    {
+        if (save.ReplaceAll) s.Player.Stash.Clear();
+        foreach (var (id, count) in state.Items) s.Player.Stash[id] = count;
+    });
+    stash.Clear();
+    return Results.NoContent();
+});
 
 app.MapGet("/api/phone", () => phone.Status());
 app.MapPut("/api/phone", async (PhoneChange change) =>
@@ -203,6 +250,10 @@ app.Run();
 internal sealed record TaskChange(string Status);
 internal sealed record ObjectiveChange(int Done);
 internal sealed record LiveChange(bool FoundInRaid);
+internal sealed record StashAnswer(string Key, string? ItemId);
+internal sealed record StashCountAnswer(int Id, int Count);
+internal sealed record StashClear;
+internal sealed record StashSave(int Revision, bool ReplaceAll);
 internal sealed record PhoneChange(bool Enabled, bool NewKey);
 internal sealed record LogFolderChange(string? Folder);
 internal sealed record LogImportRequest(DateTime? Since, bool ClearTasks);

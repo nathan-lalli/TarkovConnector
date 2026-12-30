@@ -12,6 +12,11 @@ public sealed record Item(
     /// <summary>A picture of the item as it looks in the inventory, name included.</summary>
     public string? GridImageLink { get; init; }
     public int Slots => Math.Max(1, Width * Height);
+    /// <summary>How many fit in one inventory tile.</summary>
+    public int StackSize { get; init; } = 1;
+    public bool IsGun => Types.Contains("gun");
+    /// <summary>Roubles, dollars and euros.</summary>
+    public bool IsMoney => Id is "5449016a4bdc2d6f028b456f" or "5696686a4bdc2da3298b456a" or "569668774bdc2da2298b4568";
     public bool IsPreset => Types.Contains("preset");
 }
 
@@ -135,7 +140,7 @@ public static class CatalogParser
             Array(i, "sellToTrader").Select(o => new TraderOffer(
                 o.GetProperty("trader").GetString()!, trader(o.GetProperty("trader").GetString()!),
                 o.GetProperty("price").GetDouble(), o.GetProperty("currency").GetString()!,
-                o.GetProperty("priceRUB").GetDouble())).ToList()) { GridImageLink = Str(i, "gridImageLink") };
+                o.GetProperty("priceRUB").GetDouble())).ToList()) { GridImageLink = Str(i, "gridImageLink"), StackSize = Int(i, "stackMaxSize") ?? 1 };
     }
 
     private static GameTask ParseTask(JsonElement t, Dictionary<string, string> names, Func<string, string> trader) => new(

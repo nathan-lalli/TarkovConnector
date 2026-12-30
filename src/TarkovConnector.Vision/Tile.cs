@@ -8,6 +8,8 @@ internal static class Tile
 {
     public const int Cell = 63;
     public const int IconCell = 16;
+    /// <summary>The game prints names slightly smaller than the reference images do.</summary>
+    public const float GamePrint = .973f;
     public const int LabelWidth = 62, LabelHeight = 13, LabelLength = LabelWidth * LabelHeight;
 
     /// <summary>The artwork: small, blind to the name label, and paying little attention to counters and badges.</summary>
@@ -43,13 +45,14 @@ internal static class Tile
 
     /// <summary>The name printed in the top right corner, with the artwork behind it suppressed.</summary>
     /// <param name="right">The tile's right border.</param>
-    public static float[] Label(Raster image, int right, int top)
+    /// <param name="scale">Size of the print relative to the reference images.</param>
+    public static float[] Label(Raster image, float right, float top, float scale = 1)
     {
         const int blur = 4;
         var luma = new float[LabelLength];
         for (var y = 0; y < LabelHeight; y++)
             for (var x = 0; x < LabelWidth; x++)
-                luma[y * LabelWidth + x] = image.Luma(right - LabelWidth + x, top + 1 + y);
+                luma[y * LabelWidth + x] = image.Luma(right + (x - LabelWidth) * scale, top + (1 + y) * scale);
         var soft = Convolve(luma, [.2f, .6f, .2f]);
         var background = Convolve(luma, [.. Enumerable.Repeat(1f / (2 * blur + 1), 2 * blur + 1)]);
         var mean = 0f;

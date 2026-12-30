@@ -14,7 +14,7 @@ let tab = 'Lookup', shown = null, lookup = { q: '', fir: true, id: null }, taskF
 let drawing = 0;
 
 async function api(path, body) {
-  const r = await fetch(/^(logs\/|live(\?|$)|phone$|scan$)/.test(path) ? `/api/${path}` : `/api/${mode.value}/${path}`, body === undefined ? {} :
+  const r = await fetch(/^(logs\/|live(\?|$)|phone$|scan(\/|\?|$))/.test(path) ? `/api/${path}` : `/api/${mode.value}/${path}`, body === undefined ? {} :
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) {
     const text = await r.text();
@@ -47,8 +47,8 @@ const onPc = ['localhost', '127.0.0.1'].includes(location.hostname);
 let liveVersion = null;
 const verdictText = v => v === 'KeepForLater' ? 'Keep for later' : v;
 const worth = a => a.sell.best && `${rub(a.sell.best.netRub)} · ${rub(a.sell.perSlot)} per slot`;
-function liveContent({ items, around, message }) {
-  const problem = message && el('div', { className: 'card' }, el('div', { className: 'verdict' }, "Can't make out that item"), el('p', {}, message));
+function liveContent({ items, around, title, message }) {
+  const problem = message && el('div', { className: 'card' }, el('div', { className: 'verdict' }, title), el('p', {}, message));
   if (!items.length) return [problem || el('div', { className: 'card' }, el('div', { className: 'verdict' }, 'Nothing checked yet'),
     el('p', {}, 'Look up an item on any device, or scan one in the game, and the answer shows up here.'))];
   const [{ advice: a, foundInRaid, mode: m, maybe }, ...rest] = items.sort((x, y) => x.order - y.order);
@@ -127,10 +127,10 @@ const views = {
         cell(n.source, el('div', { className: 'dim' }, n.detail)), num(`${n.missing} of ${n.count}`), cell(needTags(n)))))];
   },
   async Stash() {
-    const rows = await api('stash');
-    if (!rows.length) return [el('p', {}, 'Your stash list is empty. Look up an item and enter how many you have.')];
+    const rows = await api('stash'), scan = onPc ? await stashScanSection() : [];
+    if (!rows.length) return [...scan, el('p', {}, 'Your stash list is empty. Scan it, or look up an item and enter how many you have.')];
     const total = rows.reduce((s, r) => s + r.spareValue, 0);
-    return [el('p', {}, `Spare items are worth ${rub(total)}.`), table(['Item', '#Found in raid', '#Other', '#Set aside', '#Spare', 'Sell spares to', '#Total'], rows.map(r => {
+    return [...scan, el('p', {}, `Spare items are worth ${rub(total)}.`), table(['Item', '#Found in raid', '#Other', '#Set aside', '#Spare', 'Sell spares to', '#Total'], rows.map(r => {
       const save = c => api('stash/' + r.item.id, { foundInRaid: r.owned.foundInRaid, other: r.owned.other, ...c });
       return el('tr', {}, cell(itemButton(r.item)), num(number(r.owned.foundInRaid, r.item.name + ' found in raid', v => save({ foundInRaid: v }))),
         num(number(r.owned.other, r.item.name + ' other', v => save({ other: v }))), num(r.reserved.foundInRaid + r.reserved.other), num(r.spare),
@@ -172,6 +172,51 @@ const views = {
   },
 };
 
+let stashRevision = null, keepUnscanned = false;
+async function stashScanSection() {
+  const [key, s] = await Promise.all([api('scan'), api('scan/stash')]);
+  stashRevision = s.revision;
+  const on = key.enabled && key.mode === mode.value, change = (path, body) => act(async () => { await api('scan/stash/' + path, body); await draw(); });
+  const steps = el('details', { open: !s.pages }, el('summary', {}, 'Fill this from the game'),
+    !on && el('p', { className: 'Sell' }, 'First turn on scanning for this mode in Settings.'),
+    el('ol', {}, ['In the game, open your stash and click Search. Leave the name empty, and have it include items inside containers.',
+      `Rest the mouse on the page arrows at the bottom and press ${key.key}. The Live tab says when the page is read.`,
+      `Click to the next page and press ${key.key} again, until the last page.`, 'Come back here, check the result and save.'].map(t => el('li', {}, t))));
+  if (!s.pages) return [steps];
+  if (s.mode !== mode.value) return [steps, el('p', { className: 'Sell' }, 'There is an unsaved scan for another mode. Switch to that mode to finish it.')];
+  const ask = q => {
+    const found = el('div', { className: 'row' });
+    let turn = 0;
+    const pick = i => el('button', { className: 'item', onclick: () => change('answer', { key: q.key, itemId: i.id }) }, itemLabel(i));
+    return el('div', { className: 'card question' }, el('div', { className: 'row' }, q.pictures.map(p => el('img', { src: p, alt: 'Picture from the game' }))), el('div', { className: 'answers' },
+      q.tiles > 1 && el('div', {}, `Your answer applies to all ${q.tiles}.`), el('div', { className: 'row' }, q.candidates.map(pick)),
+      el('div', { className: 'row' }, el('input', { type: 'search', placeholder: 'Something else', ariaLabel: 'Search for the right item', oninput: e => act(async () => {
+        const mine = ++turn, items = e.target.value.trim() ? await api('search?q=' + encodeURIComponent(e.target.value)) : [];
+        if (mine === turn) found.replaceChildren(...items.slice(0, 8).map(pick));
+      }) }), el('button', { onclick: () => change('answer', { key: q.key, itemId: null }) }, 'Leave it out')), found));
+  };
+  const open = s.unsure.length + s.unreadCounts.length, total = s.items.reduce((n, i) => n + i.count.foundInRaid + i.count.other, 0);
+  return [steps, el('h2', {}, `Scanned ${s.pages} page${s.pages > 1 ? 's' : ''}`),
+    el('p', {}, `${total.toLocaleString('en-US')} items of ${s.items.length} kinds. Check that the number of pages matches the game.`),
+    s.unsure.length > 0 && el('h3', {}, 'What are these?'), ...s.unsure.map(ask),
+    s.unreadCounts.length > 0 && el('h3', {}, 'How many are in these stacks?'),
+    ...s.unreadCounts.map(q => { const n = el('input', { type: 'number', min: 0, ariaLabel: q.item.name + ' count' });
+      return el('div', { className: 'card ask' }, el('img', { src: q.picture, alt: 'Picture from the game' }), el('div', { className: 'row' }, q.item.name, n,
+        el('button', { onclick: () => n.value !== '' && change('count', { id: q.id, count: Math.trunc(+n.value) }) }, 'Set'))); }),
+    el('details', {}, el('summary', {}, 'Everything found'), table(['Item', '#Found in raid', '#Other'], s.items.map(i => el('tr', {},
+      cell(itemButton(i.item)), num(i.count.foundInRaid || ''), num(i.count.other || ''))))),
+    el('label', { className: 'row' }, el('input', { type: 'checkbox', checked: keepUnscanned, onchange: e => { keepUnscanned = e.target.checked; } }), "Keep items in my list that weren't in this scan"),
+    open > 0 && el('p', { className: 'dim' }, 'Anything you haven\'t answered above is left out.'),
+    el('div', { className: 'row' }, el('button', { onclick: () => change('save', { revision: s.revision, replaceAll: !keepUnscanned }) }, 'Save as my stash'),
+      el('button', { onclick: () => change('clear', {}) }, 'Discard this scan')), el('h2', {}, 'Your stash')].filter(Boolean);
+}
+/** Shows newly scanned pages, unless that would interrupt typing. */
+async function pollStash() {
+  if (tab === 'Stash' && onPc && !document.hidden && stashRevision !== null && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) {
+    try { if (await api('scan/stash?seen=' + stashRevision)) await draw(); } catch { /* The app was closed; the next action will say so. */ }
+  }
+  setTimeout(pollStash, 1500);
+}
 async function scanSection() {
   const scan = await api('scan'), here = scan.enabled && scan.mode === mode.value;
   const set = change => act(async () => { try { await api('scan', { enabled: here, mode: mode.value, key: scan.key, ...change }); } finally { await draw(); } });
@@ -262,5 +307,6 @@ async function start() {
 if (location.hash.slice(1) in views) tab = location.hash.slice(1);
 try { mode.value = localStorage.getItem('mode') || 'Seasonal'; } catch { /* storage disabled */ }
 pollLive();
+pollStash();
 mode.onchange = () => { try { localStorage.setItem('mode', mode.value); } catch { /* storage disabled */ } start(); };
 start();

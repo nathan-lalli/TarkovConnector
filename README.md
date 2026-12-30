@@ -50,9 +50,20 @@ same spot again whenever the mouse moves, so the tooltip is out of the way.
 Pressing the key takes a Windows screenshot, or a few if the first isn't clear. They are compared with tarkov.dev's pictures on your PC
 and then thrown away. Battlestate Games hasn't approved tools that read the screen, so using it is at your own risk.
 
+### Fill in your stash
+
+1. In the game, open your stash and click Search. Leave the name empty and include items inside containers.
+2. Rest the mouse on the page arrows and press the key. The Live tab confirms the page.
+3. Go through every page the same way. Reading a page twice doesn't count it twice.
+4. In the Stash tab, name anything the app wasn't sure about, then save. This replaces your list unless you choose to keep the rest.
+
+Money isn't counted. Guns are recognised by name, whatever is attached to them, and priced as the bare gun.
+
+### What it gets wrong
+
 It says so when it isn't sure. Known weak spots: locked (hatched) items, items turned sideways with long names, and items
 whose picture on tarkov.dev differs from the game, such as Pile of meds. Prices are for the bare item: a weapon's
-attachments, remaining uses and stack sizes aren't read.
+attachments and remaining uses aren't read.
 
 ## Second monitor and phone
 
@@ -75,5 +86,5 @@ The logs cover tasks only. Level, traders, hideout and stash still have to be en
 1. ~~Game data, needs and sell advice, manual item search~~
 2. ~~Task progress from game logs~~
 3. ~~Hotkey item scanning for use in raid~~
-4. Stash scanning from screenshots
+4. ~~Stash scanning~~
 5. Overlay on top of the game (needs borderless)

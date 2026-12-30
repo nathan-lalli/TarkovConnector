@@ -2,7 +2,7 @@
 
 ## Waiting on Nathan
 
-- [ ] Try scanning on the Windows PC (only tested with saved screenshots so far)
+- [ ] Try the stash scan on the Windows PC
 
 ## Decided
 
@@ -12,5 +12,4 @@
 ## Next
 
 - [ ] In-game overlay (feeds from the same live view)
-- [ ] Stash scanning from screenshots
 - [ ] Better matching for locked items, sideways items with long names, and Pile of meds
