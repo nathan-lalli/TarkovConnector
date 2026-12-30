@@ -21,3 +21,11 @@ button.item { width:100%; background:none; border-color:transparent } .dim { col
 .tag { font-size:12px; border:1px solid var(--line); border-radius:4px; padding:1px 6px; color:var(--dim); white-space:nowrap }
 .form { display:grid; gap:14px; max-width:620px } .form label { display:flex; justify-content:space-between; gap:16px; align-items:center }
 h2 { font-size:19px; margin:20px 0 6px }
+figure { margin:0 } figure img { display:block; border-radius:6px }
+.live { padding:22px; border-left:8px solid currentColor; border-color:var(--line) }
+.live.Keep { border-left-color:var(--keep) } .live.KeepForLater { border-left-color:var(--later) }
+.live.Sell { border-left-color:var(--sell) } .live.Leave { border-left-color:var(--leave) }
+.live { color:var(--text) } .live .item { font-size:20px } .live .item img { width:72px; height:72px }
+.live .verdict { font-size:clamp(44px,13vw,84px); line-height:1.1; margin:10px 0 } .live .summary { font-size:19px }
+.lost { opacity:.4 }
+@media (max-width:600px) { header { padding:8px 12px } main { padding:10px 12px 40px } nav { order:3; flex-basis:100% } nav button { padding:6px 8px } }

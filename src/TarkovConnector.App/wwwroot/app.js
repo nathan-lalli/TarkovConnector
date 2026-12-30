@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
-  e.append(...children.flat().filter(c => c != null && c !== false));
+  e.append(...children.flat(3).filter(c => c != null && c !== false));
   return e;
 }
 const rub = n => '₽' + Math.round(n).toLocaleString('en-US');
@@ -14,7 +14,7 @@ let tab = 'Lookup', shown = null, lookup = { q: '', fir: true, id: null }, taskF
 let drawing = 0;
 
 async function api(path, body) {
-  const r = await fetch(path.startsWith('logs/') ? `/api/${path}` : `/api/${mode.value}/${path}`, body === undefined ? {} :
+  const r = await fetch(/^(logs\/|live(\?|$)|phone$)/.test(path) ? `/api/${path}` : `/api/${mode.value}/${path}`, body === undefined ? {} :
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) {
     const text = await r.text();
@@ -42,16 +42,52 @@ const filters = (options, current, pick) => el('div', { className: 'row' }, opti
   el('button', { ariaPressed: v === current, className: v === current ? 'Sell' : '', onclick: () => { pick(v); act(draw); } }, text)));
 const needTags = n => [n.foundInRaid && tag('found in raid'), n.gate !== 'Open' && tag({ Active: 'started', Unknown: "can't tell if unlocked", Locked: 'locked' }[n.gate])];
 
+/** True on the PC itself, false on a phone. */
+const onPc = ['localhost', '127.0.0.1'].includes(location.hostname);
+let liveVersion = null;
+const verdictText = v => v === 'KeepForLater' ? 'Keep for later' : v;
+const worth = a => a.sell.best && `${rub(a.sell.best.netRub)} · ${rub(a.sell.perSlot)} per slot`;
+function liveContent(items) {
+  if (!items.length) return [el('div', { className: 'card' }, el('div', { className: 'verdict' }, 'Nothing checked yet'),
+    el('p', {}, 'Look up an item on any device and the answer shows up here.'))];
+  const [{ advice: a, foundInRaid, mode: m }, ...rest] = items.sort((x, y) => x.order - y.order);
+  return [el('div', { className: 'card live ' + a.verdict },
+      el('div', { className: 'item' }, itemLabel(a.item)),
+      el('div', { className: 'verdict ' + a.verdict }, verdictText(a.verdict)),
+      el('div', { className: 'summary' }, a.summary), el('div', {}, worth(a), a.sell.best && ` · ${a.sell.best.where}`),
+      el('div', { className: 'dim' }, `${foundInRaid ? 'Found in raid' : 'Not found in raid'} · ${m === 'Seasonal' ? m : m === 'Pvp' ? 'PvP' : 'PvE'}`)),
+    rest.length > 0 && [el('h2', {}, 'Before that'), table(['Item', 'Verdict', '#Worth'], rest.map(({ advice: r }) => el('tr', {},
+      cell(el('div', { className: 'item' }, itemLabel(r.item))), cell(el('span', { className: r.verdict }, verdictText(r.verdict))),
+      num(r.sell.best ? rub(r.sell.best.netRub) : '')))) ]].flat();
+}
+async function pollLive() {
+  if (tab === 'Live' && !document.hidden) {
+    try {
+      const live = await api('live?seen=' + encodeURIComponent(liveVersion ?? ''));
+      if (live && tab === 'Live') { liveVersion = live.version; $('#live').replaceChildren(...liveContent(live.items).filter(Boolean)); }
+      $('#live')?.classList.remove('lost');
+    } catch { $('#live')?.classList.add('lost'); }
+  }
+  setTimeout(pollLive, 1000);
+}
+
 const views = {
+  async Live() {
+    const live = await api('live');
+    liveVersion = live.version;
+    return [onPc && !window.opener && el('div', { className: 'row' }, el('button', { onclick: () => window.open('/#Live', 'live', 'popup,width=520,height=760') }, 'Open in its own window')),
+      el('div', { id: 'live' }, ...liveContent(live.items).filter(Boolean))];
+  },
   async Lookup() {
     const results = el('div'), detail = el('div');
     let latest = 0;
     const search = () => act(async () => {
       const turn = ++latest, found = lookup.q.trim() ? await api('search?q=' + encodeURIComponent(lookup.q)) : [];
       if (turn !== latest) return;
-      results.replaceChildren(...found.map(i => el('button', { className: 'item', onclick: () => { lookup.id = i.id; act(show); } }, itemLabel(i))));
+      results.replaceChildren(...found.map(i => el('button', { className: 'item', onclick: () => { lookup.id = i.id; act(async () => { await show(); await announce(); }); } }, itemLabel(i))));
       if (lookup.q.trim() && !found.length) results.append(el('p', { className: 'dim' }, 'No items match.'));
     });
+    const announce = () => api('live/' + lookup.id, { foundInRaid: lookup.fir });
     const show = async () => {
       const a = await api(`items/${lookup.id}?fir=${lookup.fir}`);
       results.replaceChildren();
@@ -76,7 +112,7 @@ const views = {
     if (lookup.id) await show().catch(() => { lookup.id = null; });
     setTimeout(() => input.focus());
     return [input, el('label', { className: 'row' }, el('input', { type: 'checkbox', checked: lookup.fir,
-      onchange: e => { lookup.fir = e.target.checked; if (lookup.id) act(show); } }), 'This one is found in raid'), results, detail];
+      onchange: e => { lookup.fir = e.target.checked; if (lookup.id) act(async () => { await show(); await announce(); }); } }), 'This one is found in raid'), results, detail];
   },
   async Needed() {
     const needs = (await api('needs')).filter(n => needFilter.includes(n.gate));
@@ -115,7 +151,7 @@ const views = {
         Array.from({ length: s.maxLevel + 1 }, (_, i) => el('option', { value: i, selected: i === s.level }, i ? `Level ${i}` : 'Not built')))))))];
   },
   async Settings() {
-    const { settings: s, traders } = shown, logs = await logSection();
+    const { settings: s, traders } = shown, logs = [...onPc ? await phoneSection() : [], ...await logSection()];
     const save = change => act(async () => { Object.assign(s, change); try { await api('settings', s); } finally { await overview(); } });
     const check = (key, text) => el('label', {}, text, el('input', { type: 'checkbox', checked: s[key], onchange: e => save({ [key]: e.target.checked }) }));
     return [el('div', { className: 'form' },
@@ -131,6 +167,17 @@ const views = {
   },
 };
 
+async function phoneSection() {
+  const phone = await api('phone');
+  const set = change => act(async () => { await api('phone', { enabled: phone.enabled, newKey: false, ...change }); await draw(); });
+  return [el('h2', {}, 'Phone and other devices'), el('div', { className: 'form' },
+    el('label', {}, 'Let devices on my home network connect', el('input', { type: 'checkbox', checked: phone.enabled, onchange: e => set({ enabled: e.target.checked }) })),
+    phone.enabled && [el('div', {}, "Scan this with your phone's camera while it is on the same network. If Windows asks, allow access on private networks."),
+      !phone.links.length && el('div', { className: 'Sell' }, 'This PC is not connected to a network with a router.'),
+      phone.links.map(l => el('figure', {}, el('img', { src: l.qrCode, alt: 'QR code to connect a phone', width: 220 }), el('figcaption', { className: 'dim' }, l.network))),
+      el('div', {}, 'Anyone who scans this can see and change your progress here. It is not your game account.'),
+      el('div', { className: 'row' }, el('button', { onclick: () => set({ newKey: true }) }, 'Disconnect all devices and make a new code'))])];
+}
 async function logSection() {
   const status = await api('logs/status');
   const folder = el('input', { type: 'text', value: status.customFolder ?? '', placeholder: 'Found automatically', size: 44 });
@@ -154,8 +201,8 @@ async function logSection() {
     el('div', {}, status.folder ? `Reading ${status.folder}` : "The game's log folder wasn't found. Enter the game's install folder below.",
       status.tracking.includes(mode.value) && ' · Keeping your tasks up to date automatically'),
     status.problem && el('div', { className: 'Sell' }, status.problem),
-    el('label', {}, 'Game or log folder', folder),
-    el('div', { className: 'row' }, el('button', { onclick: () => act(async () => { await api('logs/folder', { folder: folder.value.trim() || null }); await draw(); }) }, 'Save folder')),
+    onPc && [el('label', {}, 'Game or log folder', folder),
+    el('div', { className: 'row' }, el('button', { onclick: () => act(async () => { await api('logs/folder', { folder: folder.value.trim() || null }); await draw(); }) }, 'Save folder'))],
     el('label', {}, 'Only use logs since (optional)', since),
     el('div', { className: 'row' }, el('button', { disabled: !status.folder, onclick: preview }, `Check logs for ${mode.selectedOptions[0].text}`)), result)];
 }
@@ -166,7 +213,7 @@ async function pollLogs() {
     const s = await api('logs/status');
     if (logRevision !== null && s.revision !== logRevision) {
       $('#notice').textContent = s.lastUpdate ?? '';
-      if (tab !== 'Settings' && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) await draw();
+      if (tab !== 'Settings' && tab !== 'Live' && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) await draw();
     }
     logRevision = s.revision;
     if (s.problem) $('#notice').textContent = s.problem;
@@ -184,6 +231,7 @@ async function draw() {
 }
 function go(name) {
   tab = name;
+  history.replaceState(null, '', '#' + name);
   $('#tabs').replaceChildren(...Object.keys(views).map(n => el('button', { onclick: () => go(n), ...(n === tab ? { 'aria-current': 'page' } : {}) }, n)));
   act(draw);
 }
@@ -191,6 +239,8 @@ async function start() {
   $('#view').replaceChildren(el('p', {}, 'Loading game data…'));
   await act(async () => { await overview(); go(tab); });
 }
+if (location.hash.slice(1) in views) tab = location.hash.slice(1);
 try { mode.value = localStorage.getItem('mode') || 'Seasonal'; } catch { /* storage disabled */ }
+pollLive();
 mode.onchange = () => { try { localStorage.setItem('mode', mode.value); } catch { /* storage disabled */ } start(); };
 start();

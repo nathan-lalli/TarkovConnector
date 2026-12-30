@@ -17,6 +17,10 @@ public sealed class GameService(TarkovDevClient client, PlayerStateStore store, 
         public Task? Refresh;
     }
 
+    private int _revision;
+    /// <summary>Goes up whenever prices or a player's progress change, so advice may be different.</summary>
+    public int Revision => Volatile.Read(ref _revision);
+
     private readonly Dictionary<GameMode, ModeData> _modes = Enum.GetValues<GameMode>().ToDictionary(m => m, _ => new ModeData());
 
     public sealed record Snapshot(Catalog Catalog, PlayerState Player, DateTimeOffset CheckedAt, bool Offline)
@@ -53,6 +57,7 @@ public sealed class GameService(TarkovDevClient client, PlayerStateStore store, 
         {
             change(await EnsureAsync(mode, data));
             await store.SaveAsync(mode, data.Player!);
+            Interlocked.Increment(ref _revision);
         }
         catch
         {
@@ -79,7 +84,11 @@ public sealed class GameService(TarkovDevClient client, PlayerStateStore store, 
     private async Task FetchAsync(GameMode mode, ModeData data)
     {
         var result = await client.FetchAsync(mode);
-        if (result.Changed || data.Catalog is null) data.Catalog = CatalogParser.Parse(result.Data);
+        if (result.Changed || data.Catalog is null) 
+        {
+            data.Catalog = CatalogParser.Parse(result.Data);
+            Interlocked.Increment(ref _revision);
+        }
         data.Offline = result.Offline;
         data.CheckedAt = DateTimeOffset.UtcNow;
     }

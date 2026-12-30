@@ -13,6 +13,11 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 var dataDirectory = Environment.GetEnvironmentVariable("TARKOV_CONNECTOR_DATA")
     ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TarkovConnector");
 
+var phoneEndpoint = new PhoneEndpointConfiguration();
+((IConfigurationBuilder)builder.Configuration).Add(phoneEndpoint);
+var phone = new PhoneAccess(dataDirectory, phoneEndpoint);
+builder.Services.AddSingleton<LiveFeed>();
+
 var http = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(60) };
 http.DefaultRequestHeaders.UserAgent.ParseAdd("eft-companion/1.0");
 builder.Services.AddSingleton(new TarkovDevClient(http, Path.Combine(dataDirectory, "cache")));
@@ -23,6 +28,7 @@ builder.Services.AddHostedService(s => s.GetRequiredService<LogTracker>());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 var app = builder.Build();
+app.Use(next => context => phone.GuardAsync(context, next));
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 
@@ -131,6 +137,36 @@ api.MapPut("/traders/{id}", async (GameMode mode, string id, LevelChange change,
     return valid ? Results.NoContent() : Results.BadRequest("Unknown trader or level.");
 });
 
+api.MapPut("/live/{id}", async (GameMode mode, string id, LiveChange change, GameService game, LiveFeed feed) =>
+{
+    if (!await game.ReadAsync(mode, s => s.Catalog.Items.ContainsKey(id))) return Results.NotFound();
+    feed.Show(new LiveFeed.Entry(mode, id, change.FoundInRaid));
+    return Results.NoContent();
+});
+app.MapGet("/api/live", async (string? seen, GameService game, LiveFeed feed) =>
+{
+    var (revision, entries) = feed.Current;
+    var version = $"{revision}-{game.Revision}";
+    if (version == seen) return Results.NoContent();
+    var items = new List<object>();
+    foreach (var byMode in entries.Select((e, i) => (e, i)).GroupBy(x => x.e.Mode))
+        items.AddRange(await game.ReadAsync(byMode.Key, s =>
+        {
+            var advisor = s.Advisor();
+            return byMode.Where(x => s.Catalog.Items.ContainsKey(x.e.ItemId))
+                .Select(x => new { Order = x.i, x.e.Mode, x.e.FoundInRaid, Advice = Views.Advice(advisor.ForItem(s.Catalog.Items[x.e.ItemId], x.e.FoundInRaid)) })
+                .ToList();
+        }));
+    return Results.Ok(new { Version = version, Items = items });
+});
+
+app.MapGet("/api/phone", () => phone.Status());
+app.MapPut("/api/phone", async (PhoneChange change) =>
+{
+    await phone.SetAsync(change.Enabled, change.NewKey);
+    return Results.NoContent();
+});
+
 var logs = app.MapGroup("/api/logs");
 logs.MapGet("/status", (LogTracker tracker) => tracker.Status);
 logs.MapPut("/folder", async (LogFolderChange change, LogTracker tracker) =>
@@ -141,12 +177,14 @@ logs.MapPut("/import/{mode}", async (GameMode mode, LogImportRequest request, Lo
 
 if (OperatingSystem.IsWindows())
     app.Lifetime.ApplicationStarted.Register(() =>
-        Process.Start(new ProcessStartInfo(app.Urls.First()) { UseShellExecute = true })?.Dispose());
+        Process.Start(new ProcessStartInfo("http://localhost:5178") { UseShellExecute = true })?.Dispose());
 
 app.Run();
 
 internal sealed record TaskChange(string Status);
 internal sealed record ObjectiveChange(int Done);
+internal sealed record LiveChange(bool FoundInRaid);
+internal sealed record PhoneChange(bool Enabled, bool NewKey);
 internal sealed record LogFolderChange(string? Folder);
 internal sealed record LogImportRequest(DateTime? Since, bool ClearTasks);
 internal sealed record LevelChange(int Level);
