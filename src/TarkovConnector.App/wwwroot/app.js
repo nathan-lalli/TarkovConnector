@@ -1,0 +1,153 @@
+'use strict';
+const $ = s => document.querySelector(s);
+/** Builds an element. All text goes in as text nodes, so names from the API can't inject markup. */
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...children.flat().filter(c => c != null && c !== false));
+  return e;
+}
+const rub = n => '₽' + Math.round(n).toLocaleString('en-US');
+const money = (n, c) => ({ RUB: '₽', EUR: '€', USD: '$' }[c] ?? c + ' ') + Math.round(n).toLocaleString('en-US');
+const mode = $('#mode');
+let tab = 'Lookup', shown = null, lookup = { q: '', fir: true, id: null }, taskFilter = 'Active', needFilter = 'Active Open';
+let drawing = 0;
+
+async function api(path, body) {
+  const r = await fetch(`/api/${mode.value}/${path}`, body === undefined ? {} :
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) {
+    const text = await r.text();
+    let message = text;
+    try { message = JSON.parse(text); } catch { /* not JSON, show as is */ }
+    throw new Error(typeof message === 'string' && message ? message : `Request failed (${r.status})`);
+  }
+  return r.status === 204 ? null : r.json();
+}
+const showNotice = error => { $('#notice').textContent = error ?? (shown?.offline ? 'tarkov.dev could not be reached. Showing saved data.' : ''); };
+/** Runs a user action and reports any failure where the user can see it. */
+async function act(fn) {
+  try { await fn(); showNotice(); } catch (e) { showNotice(e.message); }
+}
+const itemLabel = i => [el('img', { src: i.iconLink, alt: '', loading: 'lazy' }), el('span', {}, i.name)];
+const itemButton = i => el('button', { className: 'item', onclick: () => { lookup.id = i.id; go('Lookup'); } }, itemLabel(i));
+const table = (heads, rows) => el('div', { className: 'scroll' }, el('table', {},
+  el('thead', {}, el('tr', {}, heads.map(h => el('th', { className: h.startsWith('#') ? 'num' : '', scope: 'col' }, h.replace('#', ''))))),
+  el('tbody', {}, rows)));
+const cell = (...c) => el('td', {}, ...c), num = (...c) => el('td', { className: 'num' }, ...c);
+const tag = t => el('span', { className: 'tag' }, t);
+const number = (value, label, save, max) => el('input', { type: 'number', min: 0, ...(max ? { max } : {}), value, ariaLabel: label,
+  onchange: e => act(async () => { await save(Math.max(0, Math.trunc(+e.target.value || 0))); await draw(); }) });
+const filters = (options, current, pick) => el('div', { className: 'row' }, options.map(([v, text]) =>
+  el('button', { ariaPressed: v === current, className: v === current ? 'Sell' : '', onclick: () => { pick(v); act(draw); } }, text)));
+const needTags = n => [n.foundInRaid && tag('found in raid'), n.gate !== 'Open' && tag({ Active: 'started', Unknown: "can't tell if unlocked", Locked: 'locked' }[n.gate])];
+
+const views = {
+  async Lookup() {
+    const results = el('div'), detail = el('div');
+    let latest = 0;
+    const search = () => act(async () => {
+      const turn = ++latest, found = lookup.q.trim() ? await api('search?q=' + encodeURIComponent(lookup.q)) : [];
+      if (turn !== latest) return;
+      results.replaceChildren(...found.map(i => el('button', { className: 'item', onclick: () => { lookup.id = i.id; act(show); } }, itemLabel(i))));
+      if (lookup.q.trim() && !found.length) results.append(el('p', { className: 'dim' }, 'No items match.'));
+    });
+    const show = async () => {
+      const a = await api(`items/${lookup.id}?fir=${lookup.fir}`);
+      results.replaceChildren();
+      const own = { ...a.owned }, saveOwn = async () => { await api('stash/' + a.item.id, { foundInRaid: own.foundInRaid, other: own.other }); };
+      detail.replaceChildren(el('div', { className: 'card' },
+        el('div', { className: 'item' }, itemLabel(a.item), tag(a.item.slots === 1 ? '1 slot' : a.item.slots + ' slots')),
+        el('div', { className: 'verdict ' + a.verdict }, a.verdict === 'KeepForLater' ? 'Keep for later' : a.verdict),
+        el('div', {}, a.summary, a.sell.best && ` · worth ${rub(a.sell.best.netRub)} (${rub(a.sell.perSlot)} per slot)`),
+        el('div', { className: 'row' }, 'In stash:',
+          el('label', {}, 'found in raid ', number(own.foundInRaid, 'Found in raid count', v => { own.foundInRaid = v; return saveOwn(); })),
+          el('label', {}, 'other ', number(own.other, 'Other count', v => { own.other = v; return saveOwn(); }))),
+        a.needs.length > 0 && [el('h2', {}, 'Needed for'), table(['Source', 'What', '#Missing', ''], a.needs.map(n => el('tr', {},
+          cell(n.source), cell(n.detail, n.alternatives > 1 && el('span', { className: 'dim' }, ` (any of ${n.alternatives} items)`)),
+          num(`${n.missing} of ${n.count}`), cell(needTags(n)))))],
+        el('h2', {}, 'Where to sell'),
+        a.sell.options.length ? table(['Where', '#You get', '#Fee', ''], a.sell.options.map(o => el('tr', { className: o.unavailable ? 'dim' : '' },
+          cell(o.where), num(rub(o.netRub), o.currency !== 'RUB' && ` (lists at ${money(o.price, o.currency)})`), num(o.feeRub ? rub(o.feeRub) : ''),
+          cell(o.unavailable && tag(o.unavailable), o.stale && tag('price over a day old'))))) : el('p', { className: 'dim' }, 'Nobody buys this.')));
+    };
+    const input = el('input', { type: 'search', placeholder: 'Search for an item', ariaLabel: 'Search for an item', value: lookup.q,
+      oninput: e => { lookup.q = e.target.value; search(); } });
+    if (lookup.id) await show().catch(() => { lookup.id = null; });
+    setTimeout(() => input.focus());
+    return [input, el('label', { className: 'row' }, el('input', { type: 'checkbox', checked: lookup.fir,
+      onchange: e => { lookup.fir = e.target.checked; if (lookup.id) act(show); } }), 'This one is found in raid'), results, detail];
+  },
+  async Needed() {
+    const needs = (await api('needs')).filter(n => needFilter.includes(n.gate));
+    return [filters([['Active Open', 'Needed now'], ['Unknown', 'Maybe now'], ['Locked', 'Needed later']], needFilter, v => needFilter = v),
+      table(['Item', 'For', '#Missing', ''], needs.map(n => el('tr', {},
+        cell(n.items.length ? itemButton(n.items[0]) : 'Unknown item', n.alternatives > 1 && el('span', { className: 'dim' }, `or ${n.alternatives - 1} other${n.alternatives > 2 ? 's' : ''}`)),
+        cell(n.source, el('div', { className: 'dim' }, n.detail)), num(`${n.missing} of ${n.count}`), cell(needTags(n)))))];
+  },
+  async Stash() {
+    const rows = await api('stash');
+    if (!rows.length) return [el('p', {}, 'Your stash list is empty. Look up an item and enter how many you have.')];
+    const total = rows.reduce((s, r) => s + r.spareValue, 0);
+    return [el('p', {}, `Spare items are worth ${rub(total)}.`), table(['Item', '#Found in raid', '#Other', '#Set aside', '#Spare', 'Sell spares to', '#Total'], rows.map(r => {
+      const save = c => api('stash/' + r.item.id, { foundInRaid: r.owned.foundInRaid, other: r.owned.other, ...c });
+      return el('tr', {}, cell(itemButton(r.item)), num(number(r.owned.foundInRaid, r.item.name + ' found in raid', v => save({ foundInRaid: v }))),
+        num(number(r.owned.other, r.item.name + ' other', v => save({ other: v }))), num(r.reserved.foundInRaid + r.reserved.other), num(r.spare),
+        cell(r.spare ? r.best ? r.best.where : 'Nobody buys this' : 'Keep all'), num(r.spare ? rub(r.spareValue) : ''));
+    }))];
+  },
+  async Tasks() {
+    const all = await api('tasks');
+    const set = (t, status) => act(async () => { await api('tasks/' + t.id, { status }); await draw(); });
+    const count = s => all.filter(t => t.status === s).length;
+    return [filters([['Active', 'Started'], ['Open', 'Available'], ['Unknown', "Can't tell"], ['Locked', 'Locked'], ['Complete', 'Complete'], ['Failed', 'Failed']].map(([s, text]) => [s, `${text} (${count(s)})`]), taskFilter, v => taskFilter = v),
+      el('p', { className: 'dim' }, 'Mark the tasks you have started. Starting or completing a task also completes everything required before it. "Can\'t tell" tasks have an unlock condition the game data doesn\'t explain.'),
+      table(['Task', 'Trader', '#Level', 'Hand-ins', ''], all.filter(t => t.status === taskFilter).map(t => el('tr', {},
+        cell(t.name, ' ', t.kappa && tag('Kappa')), cell(t.traderName), num(t.minPlayerLevel),
+        cell(t.objectives.map(o => el('div', {}, number(o.done, o.description, v => api('objectives/' + o.id, { done: Math.min(v, o.count) }), o.count), ` of ${o.count} · ${o.description}`))),
+        cell(el('div', { className: 'row' }, t.status === 'Complete' || t.status === 'Failed' ? el('button', { onclick: () => set(t, 'Open') }, 'Reopen')
+          : [t.status === 'Active' ? el('button', { onclick: () => set(t, 'Open') }, 'Not started') : el('button', { onclick: () => set(t, 'Active') }, 'Started'),
+            el('button', { onclick: () => set(t, 'Complete') }, 'Complete'), el('button', { onclick: () => set(t, 'Failed') }, 'Failed')])))))];
+  },
+  async Hideout() {
+    return [table(['Station', 'Your level'], (await api('hideout')).map(s => el('tr', {}, cell(s.name),
+      cell(el('select', { ariaLabel: s.name + ' level', onchange: e => act(() => api('hideout/' + s.id, { level: +e.target.value })) },
+        Array.from({ length: s.maxLevel + 1 }, (_, i) => el('option', { value: i, selected: i === s.level }, i ? `Level ${i}` : 'Not built')))))))];
+  },
+  async Settings() {
+    const { settings: s, traders } = shown;
+    const save = change => act(async () => { Object.assign(s, change); try { await api('settings', s); } finally { await overview(); } });
+    const check = (key, text) => el('label', {}, text, el('input', { type: 'checkbox', checked: s[key], onchange: e => save({ [key]: e.target.checked }) }));
+    return [el('div', { className: 'form' },
+      el('label', {}, 'Player level', el('input', { type: 'number', min: 1, max: 79, value: s.level, onchange: e => save({ level: Math.trunc(+e.target.value) }) })),
+      el('label', {}, 'Faction', el('select', { onchange: e => save({ faction: e.target.value || null }) },
+        [['', 'Show both'], ['USEC', 'USEC'], ['BEAR', 'BEAR']].map(([v, t]) => el('option', { value: v, selected: v === (s.faction ?? '') }, t)))),
+      el('label', {}, 'Leave loot worth less than this per slot (₽)', el('input', { type: 'number', min: 0, step: 1000, value: s.minValuePerSlot, onchange: e => save({ minValuePerSlot: Math.trunc(+e.target.value) }) })),
+      check('fleaOpen', 'I can sell on the flea market'),
+      mode.value === 'Seasonal' && check('refsBuilders', "I picked the Ref's Builders perk (hideout costs GP coins and medals)")),
+      el('h2', {}, 'Trader loyalty levels'), el('div', { className: 'form' }, traders.map(t => el('label', {}, t.name,
+        el('select', { onchange: e => act(async () => { try { await api('traders/' + t.id, { level: +e.target.value }); } finally { await overview(); } }) },
+          Array.from({ length: t.maxLevel }, (_, i) => el('option', { value: i + 1, selected: i + 1 === t.level }, `Level ${i + 1}`))))))];
+  },
+};
+
+async function overview() {
+  shown = await api('overview');
+}
+async function draw() {
+  const turn = ++drawing;
+  const content = await views[tab]();
+  if (turn === drawing) $('#view').replaceChildren(...content.filter(Boolean));
+}
+function go(name) {
+  tab = name;
+  $('#tabs').replaceChildren(...Object.keys(views).map(n => el('button', { onclick: () => go(n), ...(n === tab ? { 'aria-current': 'page' } : {}) }, n)));
+  act(draw);
+}
+async function start() {
+  $('#view').replaceChildren(el('p', {}, 'Loading game data…'));
+  await act(async () => { await overview(); go(tab); });
+}
+try { mode.value = localStorage.getItem('mode') || 'Seasonal'; } catch { /* storage disabled */ }
+mode.onchange = () => { try { localStorage.setItem('mode', mode.value); } catch { /* storage disabled */ } start(); };
+start();

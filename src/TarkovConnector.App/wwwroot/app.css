@@ -1,0 +1,23 @@
+:root { color-scheme: dark; --bg:#17181a; --panel:#212326; --line:#363a3f; --text:#e4e2da; --dim:#a09e96; --accent:#d2af78;
+  --keep:#5fbf6b; --later:#6fb0e0; --sell:#e0b44c; --leave:#a3a3a3; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,"Segoe UI",sans-serif }
+header { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; padding:10px 20px; background:var(--panel); border-bottom:1px solid var(--line) }
+nav { display:flex; flex-wrap:wrap; gap:4px; flex:1 }
+button,input,select { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:5px; padding:6px 10px }
+button { cursor:pointer } button:hover { border-color:var(--accent) }
+:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+nav button { border-color:transparent; background:none } nav button[aria-current] { color:var(--accent); border-color:var(--accent) }
+main { max-width:1100px; margin:0 auto; padding:16px 20px 60px }
+#notice { margin:0; padding:0 20px; color:var(--sell); text-align:center } #notice:not(:empty) { padding:8px 20px }
+input[type=number] { width:76px } input[type=search] { width:100%; font-size:18px; padding:10px 14px }
+table { width:100%; border-collapse:collapse } th { text-align:left; color:var(--dim); font-weight:500 }
+th,td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:middle } .num { text-align:right; font-variant-numeric:tabular-nums }
+.scroll { overflow-x:auto } .row { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; margin:12px 0 }
+.item { display:flex; align-items:center; gap:9px; text-align:left } .item img { width:38px; height:38px; object-fit:contain; flex:none }
+button.item { width:100%; background:none; border-color:transparent } .dim { color:var(--dim) }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; margin:14px 0 }
+.verdict { font-size:26px; font-weight:700 } .Keep { color:var(--keep) } .KeepForLater { color:var(--later) } .Sell { color:var(--sell) } .Leave { color:var(--leave) }
+.tag { font-size:12px; border:1px solid var(--line); border-radius:4px; padding:1px 6px; color:var(--dim); white-space:nowrap }
+.form { display:grid; gap:14px; max-width:620px } .form label { display:flex; justify-content:space-between; gap:16px; align-items:center }
+h2 { font-size:19px; margin:20px 0 6px }

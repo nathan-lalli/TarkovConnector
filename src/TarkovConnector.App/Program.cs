@@ -1,0 +1,164 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json.Serialization;
+using TarkovConnector.App;
+using TarkovConnector.Core;
+
+// Anchor to the program folder so it also works when started from a shortcut.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot")) ? AppContext.BaseDirectory : null,
+});
+var dataDirectory = Environment.GetEnvironmentVariable("TARKOV_CONNECTOR_DATA")
+    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TarkovConnector");
+
+var http = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(60) };
+http.DefaultRequestHeaders.UserAgent.ParseAdd("eft-companion/1.0");
+builder.Services.AddSingleton(new TarkovDevClient(http, Path.Combine(dataDirectory, "cache")));
+builder.Services.AddSingleton(new PlayerStateStore(dataDirectory));
+builder.Services.AddSingleton<GameService>();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+var app = builder.Build();
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+
+// Changes must be JSON PUTs: browsers won't let other websites send those here without permission.
+var api = app.MapGroup("/api/{mode}");
+
+api.MapGet("/overview", (GameMode mode, GameService game) => game.ReadAsync(mode, s => new
+{
+    s.CheckedAt, s.Offline, s.Catalog.Flea, Settings = Settings.From(s.Player),
+    Traders = s.Catalog.Traders.Values.Where(t => t.MaxLevel > 1).OrderBy(t => t.Name, StringComparer.Ordinal)
+        .Select(t => new { t.Id, t.Name, t.MaxLevel, Level = s.Player.TraderLevels.GetValueOrDefault(t.Id, 1) }),
+}));
+api.MapPut("/settings", async (GameMode mode, Settings settings, GameService game) =>
+{
+    if (settings.Level is < 1 or > 79 || settings.MinValuePerSlot < 0 || settings.Faction is not (null or "USEC" or "BEAR"))
+        return Results.BadRequest("Level must be 1-79, the minimum value can't be negative, and faction must be USEC or BEAR.");
+    await game.UpdateAsync(mode, s => settings.ApplyTo(s.Player));
+    return Results.NoContent();
+});
+
+api.MapGet("/search", (GameMode mode, string? q, GameService game) => game.ReadAsync(mode, s =>
+    s.Catalog.Search(q ?? "").Select(Views.Brief).ToList()));
+api.MapGet("/items/{id}", (GameMode mode, string id, bool? fir, GameService game) => game.ReadAsync(mode, s =>
+    s.Catalog.Items.TryGetValue(id, out var item) ? Results.Ok(Views.Advice(s.Advisor().ForItem(item, fir ?? true))) : Results.NotFound()));
+
+api.MapGet("/needs", (GameMode mode, GameService game) => game.ReadAsync(mode, s => s.Advisor().Needs.Needs
+    .Where(n => n.Missing > 0).Select(n => Views.NeedRow(n, s.Catalog)).ToList()));
+
+api.MapGet("/stash", (GameMode mode, GameService game) => game.ReadAsync(mode, s => s.Advisor().ForStash().Select(a => new
+{
+    Item = Views.Brief(a.Item), a.Owned, a.Reserved, a.Spare, a.Sell.Best, a.SpareValue,
+}).ToList()));
+api.MapPut("/stash/{id}", async (GameMode mode, string id, StashCount count, GameService game) =>
+{
+    if (count.FoundInRaid < 0 || count.Other < 0) return Results.BadRequest("Counts can't be negative.");
+    var known = false;
+    await game.UpdateAsync(mode, s =>
+    {
+        if (!(known = s.Catalog.Items.ContainsKey(id))) return;
+        if (count.Total == 0) s.Player.Stash.Remove(id); else s.Player.Stash[id] = count;
+    });
+    return known ? Results.NoContent() : Results.NotFound();
+});
+
+api.MapGet("/tasks", (GameMode mode, GameService game) => game.ReadAsync(mode, s => s.Catalog.Tasks.Values
+    .Where(t => s.Player.Faction is null || t.Faction == "Any" || t.Faction == s.Player.Faction)
+    .OrderBy(t => t.TraderName, StringComparer.Ordinal).ThenBy(t => t.MinPlayerLevel).ThenBy(t => t.Name, StringComparer.Ordinal)
+    .Select(t => new
+    {
+        t.Id, t.Name, t.TraderName, t.MinPlayerLevel, t.Kappa,
+        Status = s.Player.CompletedTasks.Contains(t.Id) ? "Complete" : s.Player.FailedTasks.Contains(t.Id) ? "Failed"
+            : NeedsEngine.GateFor(s.Catalog, s.Player, t).ToString(),
+        Objectives = t.Objectives.Where(o => o.Type == "giveItem").Select(o => new
+        {
+            o.Id, o.Description, o.Count, o.FoundInRaid, Done = Math.Min(o.Count, s.Player.ObjectiveProgress.GetValueOrDefault(o.Id)),
+        }),
+    }).ToList()));
+api.MapPut("/tasks/{id}", async (GameMode mode, string id, TaskChange change, GameService game) =>
+{
+    if (change.Status is not ("Active" or "Complete" or "Failed" or "Open")) return Results.BadRequest("Unknown status.");
+    var known = false;
+    await game.UpdateAsync(mode, s =>
+    {
+        if (!(known = s.Catalog.Tasks.ContainsKey(id))) return;
+        if (change.Status == "Complete") { s.Player.CompleteTask(s.Catalog, id); return; }
+        if (change.Status == "Active") { s.Player.StartTask(s.Catalog, id); return; }
+        s.Player.ReopenTask(s.Catalog, id);
+        if (change.Status == "Failed") s.Player.FailedTasks.Add(id);
+    });
+    return known ? Results.NoContent() : Results.NotFound();
+});
+api.MapPut("/objectives/{id}", async (GameMode mode, string id, ObjectiveChange change, GameService game) =>
+{
+    if (change.Done < 0) return Results.BadRequest("Progress can't be negative.");
+    var known = false;
+    await game.UpdateAsync(mode, s =>
+    {
+        if (!(known = s.Catalog.Tasks.Values.Any(t => t.Objectives.Any(o => o.Id == id)))) return;
+        s.Player.ObjectiveProgress[id] = change.Done;
+    });
+    return known ? Results.NoContent() : Results.NotFound();
+});
+
+api.MapGet("/hideout", (GameMode mode, GameService game) => game.ReadAsync(mode, s => s.Catalog.Stations.Values
+    .OrderBy(x => x.Name, StringComparer.Ordinal)
+    .Select(x => new { x.Id, x.Name, MaxLevel = x.Levels.Count, Level = s.Player.HideoutLevels.GetValueOrDefault(x.Id) }).ToList()));
+api.MapPut("/hideout/{id}", async (GameMode mode, string id, LevelChange change, GameService game) =>
+{
+    var valid = false;
+    await game.UpdateAsync(mode, s =>
+    {
+        if (!(valid = s.Catalog.Stations.TryGetValue(id, out var x) && change.Level >= 0 && change.Level <= x.Levels.Count)) return;
+        s.Player.HideoutLevels[id] = change.Level;
+    });
+    return valid ? Results.NoContent() : Results.BadRequest("Unknown station or level.");
+});
+
+api.MapPut("/traders/{id}", async (GameMode mode, string id, LevelChange change, GameService game) =>
+{
+    var valid = false;
+    await game.UpdateAsync(mode, s =>
+    {
+        if (!(valid = s.Catalog.Traders.TryGetValue(id, out var t) && change.Level >= 1 && change.Level <= t.MaxLevel)) return;
+        s.Player.TraderLevels[id] = change.Level;
+    });
+    return valid ? Results.NoContent() : Results.BadRequest("Unknown trader or level.");
+});
+
+if (OperatingSystem.IsWindows())
+    app.Lifetime.ApplicationStarted.Register(() =>
+        Process.Start(new ProcessStartInfo(app.Urls.First()) { UseShellExecute = true })?.Dispose());
+
+app.Run();
+
+internal sealed record TaskChange(string Status);
+internal sealed record ObjectiveChange(int Done);
+internal sealed record LevelChange(int Level);
+internal sealed record Settings(int Level, string? Faction, bool FleaOpen, bool RefsBuilders, int MinValuePerSlot)
+{
+    public static Settings From(PlayerState p) => new(p.Level, p.Faction, p.FleaOpen, p.RefsBuilders, p.MinValuePerSlot);
+    public void ApplyTo(PlayerState p) =>
+        (p.Level, p.Faction, p.FleaOpen, p.RefsBuilders, p.MinValuePerSlot) = (Level, Faction, FleaOpen, RefsBuilders, MinValuePerSlot);
+}
+
+internal static class Views
+{
+    public static object Brief(Item i) => new { i.Id, i.Name, i.ShortName, i.IconLink, i.Slots };
+
+    public static object Advice(ItemAdvice a) => new
+    {
+        Item = Brief(a.Item), a.Verdict, a.Summary, a.Sell, a.Owned,
+        Needs = a.Needs.Select(n => new { n.Kind, n.Source, n.Detail, n.Count, n.Missing, n.FoundInRaid, n.Gate, Alternatives = n.ItemIds.Count }),
+    };
+
+    public static object NeedRow(Need n, Catalog catalog) => new
+    {
+        n.Kind, n.Source, n.Detail, n.Count, n.Missing, n.FoundInRaid, n.Gate,
+        Alternatives = n.ItemIds.Count,
+        Items = n.ItemIds.Where(catalog.Items.ContainsKey).Take(3).Select(id => Brief(catalog.Items[id])),
+    };
+}

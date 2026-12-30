@@ -1,1 +1,46 @@
 # Tarkov Connector
+
+A personal companion app for Escape from Tarkov. Look up an item and it tells you whether to keep it for a task or
+the hideout, sell it (and to whom), or leave it.
+
+It runs as a small local web app at <http://localhost:5178>, reachable only from the same PC. Game data comes from the
+community-run [tarkov.dev JSON API](https://tarkov.dev/api). PvP, PvE and Seasonal progress are kept separately.
+
+It never touches the game: no memory reading, no network interception, no game login, no simulated input.
+
+## Run it on Windows
+
+Build a self-contained copy (works from Linux too), then copy the `publish` folder to the PC and run `TarkovConnector.App.exe`:
+
+    dotnet publish src/TarkovConnector.App -c Release -r win-x64 --self-contained -o publish
+
+Your progress is saved in `%LOCALAPPDATA%\TarkovConnector`. Set `TARKOV_CONNECTOR_DATA` to use another folder.
+
+## Develop
+
+Needs the .NET 10 SDK.
+
+    dotnet run --project src/TarkovConnector.App
+    dotnet test
+
+- `src/TarkovConnector.Core`: game data, needs and sell advice. No UI or Windows dependencies.
+- `src/TarkovConnector.App`: local web server and page.
+
+## How advice works
+
+- **Needed now**: tasks you marked as started, tasks whose requirements are all met, and hideout levels you can build next.
+- **Maybe now**: many tasks unlock through a hidden counter or trader dialogue that the data doesn't explain. Mark them
+  as started when you have them.
+- Your stash is set aside for the most available needs first, using the cheapest items that fit. The rest is spare.
+- **Selling** compares each trader with the lowest flea market offer minus the listing fee. It doesn't check whether you
+  have unlocked a trader.
+- Seasonal flea prices are listed in euros and converted at the rate traders pay. The flea market counts as locked in
+  Seasonal until you tick "I can sell on the flea market" in Settings.
+
+## Roadmap
+
+1. ~~Game data, needs and sell advice, manual item search~~
+2. TarkovTracker import and game log syncing
+3. Hotkey item scanning for use in raid
+4. Stash scanning from screenshots
+5. Overlay and phone view

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TarkovConnector.App/TarkovConnector.App.csproj" />
+    <Project Path="src/TarkovConnector.Core/TarkovConnector.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TarkovConnector.Tests/TarkovConnector.Tests.csproj" />
+  </Folder>
+</Solution>
