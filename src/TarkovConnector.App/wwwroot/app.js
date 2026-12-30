@@ -218,7 +218,7 @@ const views = {
         Array.from({ length: s.maxLevel + 1 }, (_, i) => el('option', { value: i, selected: i === s.level }, i ? `Level ${i}` : 'Not built')))))))];
   },
   async Settings() {
-    const { settings: s, traders } = shown, logs = [...onPc ? [...await scanSection(), ...await phoneSection()] : [], ...await logSection()];
+    const { settings: s, traders } = shown, logs = [...onPc ? [...await scanSection(), ...await overlaySection(), ...await phoneSection()] : [], ...await logSection()];
     const save = change => act(async () => { Object.assign(s, change); try { await api('settings', s); } finally { await overview(); } });
     const check = (key, text) => el('label', {}, text, el('input', { type: 'checkbox', checked: s[key], onchange: e => save({ [key]: e.target.checked }) }));
     return [el('div', { className: 'form' },
@@ -293,6 +293,18 @@ async function scanSection() {
     el('label', {}, 'Key', el('select', { onchange: e => set({ key: e.target.value }) }, scan.keys.map(k => el('option', { value: k, selected: k === scan.key }, k)))),
     el('div', {}, 'Point at an item in your stash or a container and press the key. The answer shows in the Live tab. The game must run in borderless mode. While this is on, no other program receives the key.'),
     here && (scan.problem || scan.progress ? state : el('div', { className: 'Keep' }, `Ready. ${scan.itemCount.toLocaleString('en-US')} items can be recognised.`)))];
+}
+async function overlaySection() {
+  const o = await api('scan/overlay');
+  const set = change => act(async () => { try { await api('scan/overlay', { enabled: o.enabled, corner: o.corner, seconds: o.seconds, ...change }); } finally { await draw(); } });
+  return [el('h2', {}, 'Overlay in the game'), el('div', { className: 'form' },
+    el('label', {}, 'Show scan answers on top of the game', el('input', { type: 'checkbox', checked: o.enabled, onchange: e => set({ enabled: e.target.checked }) })),
+    o.enabled && [el('label', {}, 'Corner', el('select', { onchange: e => set({ corner: e.target.value }) },
+      [['TopLeft', 'Top left'], ['TopRight', 'Top right'], ['BottomLeft', 'Bottom left'], ['BottomRight', 'Bottom right']].map(([v, t]) => el('option', { value: v, selected: v === o.corner }, t)))),
+    el('label', {}, 'Seconds to show an answer', el('input', { type: 'number', min: 2, max: 30, value: o.seconds, onchange: e => set({ seconds: Math.trunc(+e.target.value) }) })),
+    el('div', { className: 'row' }, el('button', { onclick: () => act(async () => { await api('scan/overlay/example', {}); setTimeout(() => act(async () => { const p = (await api('scan/overlay')).problem; if (p) throw Error(p); }), 500); }) }, 'Show an example')),
+    o.problem && el('div', { className: 'Sell' }, o.problem)],
+    el('div', {}, 'Clicks go through it to the game, and it moves to the other side if it would cover the item you scanned. The game must run in borderless mode. When this is off, nothing is drawn on your screen.'))];
 }
 async function phoneSection() {
   const phone = await api('phone');

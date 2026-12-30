@@ -11,7 +11,7 @@ It never touches the game: the only things it uses are log files and ordinary sc
 ## Run it on Windows
 
 Download `TarkovConnector-windows.zip` from the [Releases page](https://github.com/nathan-lalli/TarkovConnector/releases), extract it and run
-`TarkovConnector.App.exe`. To update, close the app and replace the folder.
+`TarkovConnector.exe`. To update, close the app and replace the folder.
 
 To publish a release, push a version tag such as `v0.1.0`. GitHub builds, tests and uploads it. A tag with a dash, such as
 `v0.2.0-test.1`, becomes a pre-release.
@@ -71,6 +71,15 @@ It says so when it isn't sure. Known weak spots: locked (hatched) items, items t
 whose picture on tarkov.dev differs from the game, such as Pile of meds. Prices are for the bare item: a weapon's
 attachments and remaining uses aren't read.
 
+## Overlay in the game
+
+After a scan, a small box in a corner of the game shows whether to keep or sell the item, why, and what it's worth. It
+fades after a few seconds. Choose the corner and the time in Settings, or turn it off there. When it's off, nothing is
+drawn on your screen and the Live tab still works.
+
+It is an ordinary Windows window on top of the borderless game. It doesn't touch the game, clicks go through it, and it only
+exists while an answer is showing. Battlestate Games hasn't approved overlays either, so using it is at your own risk.
+
 ## Hand-ins and Sell
 
 Both lists work from your saved stash. While one is open it updates by itself after a scan, a saved stash scan, a task
@@ -107,4 +116,4 @@ The logs cover tasks only. Level, traders, hideout and stash still have to be en
 2. ~~Task progress from game logs~~
 3. ~~Hotkey item scanning for use in raid~~
 4. ~~Stash scanning~~
-5. Overlay on top of the game (needs borderless)
+5. ~~Overlay on top of the game (needs borderless)~~

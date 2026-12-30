@@ -14,7 +14,7 @@ public sealed record ScanStatus(
 /// Names the item under the mouse pointer when a key is pressed, using only a picture of the screen. On the page arrows
 /// of the game's item search it reads the whole page into the stash scan instead.
 /// </summary>
-public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed feed, StashScan stash, string dataDirectory, ILogger<ItemScanner> log) : BackgroundService
+public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed feed, StashScan stash, Overlay overlay, string dataDirectory, ILogger<ItemScanner> log) : BackgroundService
 {
     private readonly string _file = Path.Combine(dataDirectory, "scan.json");
     private readonly SemaphoreSlim _saving = new(1, 1);
@@ -108,6 +108,7 @@ public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed fe
             try
             {
                 var (px, py) = ScreenCapture.Pointer();
+                overlay.Hide();
                 var (screen, x, y) = ScreenCapture.At(px, py);
                 _ = Task.Run(async () =>
                 {
@@ -213,7 +214,7 @@ public sealed class ItemScanner(GameService game, ItemImages images, LiveFeed fe
         ct.ThrowIfCancellationRequested();
         if (around.Count > 0) feed.ShowAround(new LiveFeed.Nearby(mode, around));
 
-        void Show(FoundItem i) => feed.Show(new LiveFeed.Entry(mode, i.ItemId, i.FoundInRaid, i.Confident ? null : i.Alternatives));
+        void Show(FoundItem i) => feed.Show(new LiveFeed.Entry(mode, i.ItemId, i.FoundInRaid, i.Confident ? null : i.Alternatives), scanned: true);
     }
 
     private void Report(CancellationToken current, string? progress, string? problem)

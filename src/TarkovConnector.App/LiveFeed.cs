@@ -17,13 +17,19 @@ public sealed class LiveFeed
 
     public State Current { get { lock (_lock) return _state; } }
 
-    public void Show(Entry entry)
+    /// <summary>Raised with each answer to a scan in the game, but not for lookups or nearby items.</summary>
+    public event Action<State>? Scanned;
+
+    /// <param name="scanned">Whether the item was scanned in the game, rather than looked up.</param>
+    public void Show(Entry entry, bool scanned = false)
     {
+        State now;
         lock (_lock)
         {
             var rest = _state.Entries.Where(e => (e.Mode, e.ItemId) != (entry.Mode, entry.ItemId)).Take(Limit - 1);
-            _state = new State(_state.Revision + 1, [entry, .. rest], null, null, null);
+            now = _state = new State(_state.Revision + 1, [entry, .. rest], null, null, null);
         }
+        if (scanned) Scanned?.Invoke(now);
     }
 
     public void ShowAround(Nearby around)
@@ -34,6 +40,8 @@ public sealed class LiveFeed
     /// <summary>Tells the player something, until the next item is shown.</summary>
     public void Say(string message, string title = "Can't make out that item")
     {
-        lock (_lock) _state = _state with { Revision = _state.Revision + 1, Around = null, Title = title, Message = message };
+        State now;
+        lock (_lock) now = _state = _state with { Revision = _state.Revision + 1, Around = null, Title = title, Message = message };
+        Scanned?.Invoke(now);
     }
 }

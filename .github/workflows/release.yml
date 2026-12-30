@@ -31,7 +31,7 @@ jobs:
       - name: Check that it starts
         run: |
           $env:TARKOV_CONNECTOR_DATA = "$env:RUNNER_TEMP/data"
-          $app = Start-Process TarkovConnector/TarkovConnector.App.exe -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $app = Start-Process TarkovConnector/TarkovConnector.exe -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           try {
             foreach ($path in '', 'app.js', 'api/scan', 'api/Seasonal/sell', 'api/Seasonal/hand-ins') {
               $r = Invoke-WebRequest "http://localhost:5178/$path" -MaximumRetryCount 15 -RetryIntervalSec 2 -TimeoutSec 90
@@ -51,7 +51,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) { 'Already released.'; exit 0 }
           Compress-Archive TarkovConnector TarkovConnector-windows.zip
           $notes = @'
-          Download **TarkovConnector-windows.zip**, extract it, and run `TarkovConnector.App.exe`. Nothing else needs to be installed.
+          Download **TarkovConnector-windows.zip**, extract it, and run `TarkovConnector.exe`. Nothing else needs to be installed.
 
           To update, close the app and replace the old folder. Your progress is stored separately and is kept.
 
