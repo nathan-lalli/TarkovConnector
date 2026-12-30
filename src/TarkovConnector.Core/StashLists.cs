@@ -12,8 +12,9 @@ public sealed record SellGroup(string Where, double Total, IReadOnlyList<SellRow
 public sealed record KindTotal(ItemKind Kind, bool Selling, int Items, double Total);
 /// <param name="Groups">Who to sell to, the most valuable first.</param>
 /// <param name="Kept">Spare items the player chose never to sell.</param>
-/// <param name="Unsellable">Spare items of the chosen kinds that nobody buys.</param>
-public sealed record SellList(IReadOnlyList<SellGroup> Groups, IReadOnlyList<KindTotal> Kinds, IReadOnlyList<Item> Kept, int Unsellable);
+/// <param name="Unsellable">Spare items of the chosen kinds that no trader accepts, not even for nothing.</param>
+public sealed record SellList(IReadOnlyList<SellGroup> Groups, IReadOnlyList<KindTotal> Kinds, IReadOnlyList<Item> Kept, IReadOnlyList<Unsellable> Unsellable);
+public sealed record Unsellable(Item Item, int Count);
 
 public static class StashLists
 {
@@ -31,20 +32,24 @@ public static class StashLists
             : ItemKind.Loot;
     }
 
+    /// <summary>The best buyer. Fence takes some items without paying, which still frees the space.</summary>
+    private static SellOption? Buyer(StashAdvice a) => a.Sell.Best
+        ?? a.Sell.Options.Where(o => o.Unavailable is null && o.NetRub == 0).OrderBy(o => o.Where == "Fence" ? 0 : 1).FirstOrDefault();
+
     public static SellList ForSale(PlayerState player, IReadOnlyList<StashAdvice> stash)
     {
         var spare = stash.Where(a => a.Spare > 0).ToList();
         var offered = spare.Where(a => !player.NeverSell.Contains(a.Item.Id)).ToList();
         var selling = offered.Where(a => player.SellKinds.Contains(KindOf(a.Item))).ToList();
         return new SellList(
-            [.. selling.Where(a => a.Sell.Best is not null).GroupBy(a => a.Sell.Best!.Where)
+            [.. selling.Where(a => Buyer(a) is not null).GroupBy(a => Buyer(a)!.Where)
                 .Select(g => new SellGroup(g.Key, g.Sum(a => a.SpareValue), [.. g.OrderByDescending(a => a.SpareValue).Select(a => new SellRow(a.Item,
-                    new StashCount(a.Owned.FoundInRaid - a.Reserved.FoundInRaid, a.Owned.Other - a.Reserved.Other), a.Sell.Best!, a.SpareValue))]))
+                    new StashCount(a.Owned.FoundInRaid - a.Reserved.FoundInRaid, a.Owned.Other - a.Reserved.Other), Buyer(a)!, a.SpareValue))]))
                 .OrderByDescending(g => g.Total)],
-            [.. Enum.GetValues<ItemKind>().Select(k => (Kind: k, Of: offered.Where(a => a.Sell.Best is not null && KindOf(a.Item) == k).ToList()))
+            [.. Enum.GetValues<ItemKind>().Select(k => (Kind: k, Of: offered.Where(a => Buyer(a) is not null && KindOf(a.Item) == k).ToList()))
                 .Select(x => new KindTotal(x.Kind, player.SellKinds.Contains(x.Kind), x.Of.Sum(a => a.Spare), x.Of.Sum(a => a.SpareValue)))],
             [.. spare.Where(a => player.NeverSell.Contains(a.Item.Id)).Select(a => a.Item)],
-            selling.Where(a => a.Sell.Best is null).Sum(a => a.Spare));
+            [.. selling.Where(a => Buyer(a) is null).Select(a => new Unsellable(a.Item, a.Spare))]);
     }
 
     /// <summary>Takes items out of the stash. Changes nothing and returns false if they aren't all there.</summary>

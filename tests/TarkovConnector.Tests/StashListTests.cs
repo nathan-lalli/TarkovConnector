@@ -28,7 +28,7 @@ public class StashListTests
         Assert.Equal(["Flea market", "Therapist"], list.Groups.Select(g => g.Where));
         Assert.Equal(new StashCount(1, 4), list.Groups[1].Rows.Single().Count);
         Assert.Equal(5000, list.Groups[1].Total);
-        Assert.Equal(2, list.Unsellable);
+        Assert.Equal(new Unsellable(c.Items["junk"], 2), list.Unsellable.Single());
         Assert.Equal(new KindTotal(ItemKind.Cases, false, 1, 900_000), list.Kinds.Single(k => k.Kind == ItemKind.Cases));
 
         p.SellKinds.Add(ItemKind.Cases);
@@ -36,6 +36,15 @@ public class StashListTests
         list = Sell(c, p);
         Assert.Equal(["case", "bolt"], list.Groups.Single().Rows.Select(r => r.Item.Id));
         Assert.Equal(["gpu"], list.Kept.Select(i => i.Id));
+    }
+
+    [Fact]
+    public void Fence_gets_what_nobody_pays_for()
+    {
+        var free = Item("key", 0) with { SellToTraders = [new("s", "Skier", 0, "RUB", 0), new("f", "Fence", 0, "RUB", 0)] };
+        var list = Sell(Catalog([free]), new PlayerState { Stash = { ["key"] = new(0, 2) } });
+        Assert.Equal(("Fence", 0.0), (list.Groups.Single().Where, list.Groups.Single().Total));
+        Assert.Empty(list.Unsellable);
     }
 
     [Fact]

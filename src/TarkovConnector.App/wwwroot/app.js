@@ -185,7 +185,7 @@ const views = {
           cell(itemButton(r.item)), num(amount(r.count).toLocaleString('en-US')),
           num(rub(r.best.netRub), r.best.feeRub > 0 && el('div', { className: 'dim' }, `list at ${money(r.best.price, r.best.currency)}`)), num(rub(r.total)),
           cell(el('div', { className: 'row tight' }, el('button', { onclick: () => take('sold', [r]) }, 'Sold'), el('button', { onclick: () => setItem(r.item, false) }, 'Always keep'), r.best.stale && tag('price over a day old'))))))]),
-      list.unsellable > 0 && el('p', { className: 'dim' }, `Nobody buys ${list.unsellable} of your other spare items.`),
+      ...list.unsellable.length ? [el('h2', {}, 'No trader takes these'), table(['Item', '#Spare'], list.unsellable.map(u => el('tr', {}, cell(itemButton(u.item)), num(u.count))))] : [],
       list.kept.length > 0 && el('details', {}, el('summary', {}, `Always kept (${list.kept.length})`), list.kept.map(i => el('div', { className: 'row tight' }, itemButton(i), el('button', { onclick: () => setItem(i, true) }, 'Allow selling'))))];
   },
   async Stash() {

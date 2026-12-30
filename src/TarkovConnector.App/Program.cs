@@ -84,7 +84,7 @@ api.MapGet("/sell", (GameMode mode, string? seen, GameService game, LiveFeed fee
     var list = StashLists.ForSale(s.Player, advisor.ForStash());
     return new
     {
-        list.Kinds, list.Unsellable, Kept = list.Kept.Select(Views.Brief), HasStash = s.Player.Stash.Count > 0,
+        list.Kinds, Unsellable = list.Unsellable.Select(u => new { Item = Views.Brief(u.Item), u.Count }), Kept = list.Kept.Select(Views.Brief), HasStash = s.Player.Stash.Count > 0,
         Groups = list.Groups.Select(g => new { g.Where, g.Total, Rows = g.Rows.Select(r => new { Item = Views.Brief(r.Item), r.Count, r.Best, r.Total }) }),
     };
 }));

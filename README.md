@@ -81,6 +81,7 @@ press "Add 1 to stash", because the app can't tell whether it was already counte
   missing. "Handed in" records the progress and takes the items out of your stash list.
 - **Sell** groups spare items by who pays the most. Only loot is included at first. Tick the other kinds to sell them
   too, or press "Always keep" for a single item. "Sold" takes the items out of your stash list.
+  Fence is listed at ₽0 for items he accepts but doesn't pay for.
 
 Things sold or handed in without pressing those buttons stay in the list until the next stash scan.
 
