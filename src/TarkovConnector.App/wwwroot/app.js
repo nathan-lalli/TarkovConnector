@@ -76,6 +76,37 @@ async function pollLive() {
   setTimeout(pollLive, 1000);
 }
 
+const amount = c => c.foundInRaid + c.other;
+const typing = () => !!document.activeElement?.matches('input:not([type=checkbox]),select');
+const lists = { 'Hand-ins': 'hand-ins', Sell: 'sell' };
+let listVersion = '';
+async function loadList(name) {
+  const list = await api(lists[name]);
+  listVersion = list.version;
+  return list;
+}
+/** Takes the listed items out of the stash. */
+const take = (path, rows) => act(async () => {
+  try { await api(path, { items: Object.fromEntries(rows.map(r => [r.item.id, r.count])) }); } finally { await draw(); }
+});
+/** What both lists start with: an unfinished stash scan, and the item checked last. */
+function listTop({ last, unsavedPages }, { hasStash }) {
+  const a = last?.advice, own = a?.owned;
+  const add = () => act(async () => { await api('stash/' + a.item.id, { foundInRaid: own.foundInRaid + (last.foundInRaid ? 1 : 0), other: own.other + (last.foundInRaid ? 0 : 1) }); await draw(); });
+  return [unsavedPages > 0 && el('div', { className: 'card row' }, `A stash scan of ${unsavedPages} page${unsavedPages > 1 ? 's' : ''} isn't saved yet, so this list doesn't use it.`, onPc && el('button', { onclick: () => go('Stash') }, 'Check and save it')),
+    !hasStash && el('p', {}, 'Your stash list is empty. Scan your stash first, from the Stash tab.'),
+    a && el('div', { className: 'card row' }, el('span', { className: 'dim' }, 'Last checked'), el('div', { className: 'item' }, itemLabel(a.item)),
+      last.unsure ? el('span', {}, 'Not sure this is the right item.') : el('span', { className: a.verdict }, a.summary),
+      el('span', { className: 'dim' }, `${amount(own)} in your stash list`), el('button', { onclick: add }, 'Add 1 to stash'))];
+}
+/** Redraws the open list after a scan, a saved stash or new prices. */
+async function pollLists() {
+  if (lists[tab] && listVersion && !document.hidden && !typing()) {
+    try { if (await api(`${lists[tab]}?seen=${encodeURIComponent(listVersion)}`)) await draw(); } catch { /* The app was closed; the next action will say so. */ }
+  }
+  setTimeout(pollLists, 1500);
+}
+
 const views = {
   async Live() {
     const live = await api('live');
@@ -125,6 +156,37 @@ const views = {
       table(['Item', 'For', '#Missing', ''], needs.map(n => el('tr', {},
         cell(n.items.length ? itemButton(n.items[0]) : 'Unknown item', n.alternatives > 1 && el('span', { className: 'dim' }, `or ${n.alternatives - 1} other${n.alternatives > 2 ? 's' : ''}`)),
         cell(n.source, el('div', { className: 'dim' }, n.detail)), num(`${n.missing} of ${n.count}`), cell(needTags(n)))))];
+  },
+  async 'Hand-ins'() {
+    const { list, ...top } = await loadList('Hand-ins'), rows = list.rows;
+    const what = r => cell(el('strong', {}, r.need.source), ' ', el('span', { className: 'dim' }, r.trader), ' ', needTags(r.need), r.need.gate === 'Open' && tag('accept it first'), el('div', { className: 'dim' }, r.need.detail));
+    const have = r => cell(r.held.map(h => el('div', { className: 'row tight' }, itemButton(h.item), amount(h.count) > 1 && tag('×' + amount(h.count)))));
+    const got = r => num(`${r.need.count - r.need.missing} of ${r.need.count}`);
+    const lit = r => ({ className: (r.held.length ? r.held.map(h => h.item) : r.need.items).some(i => i.id === top.last?.advice.item.id) ? 'last' : '' });
+    const ready = rows.filter(r => r.handIn && r.held.length).sort((a, b) => (a.need.missing > 0) - (b.need.missing > 0));
+    const bring = rows.filter(r => !r.handIn && r.held.length), find = rows.filter(r => r.need.missing > 0);
+    return [...listTop(top, list),
+      el('h2', {}, 'Hand in now'), ready.length ? table(['Task', 'From your stash', '#You have', ''], ready.map(r => el('tr', lit(r), what(r), have(r), got(r),
+        cell(el('button', { onclick: () => take('hand-ins/' + r.objectiveId, r.held) }, 'Handed in'))))) : el('p', { className: 'dim' }, 'Nothing in your stash can be handed in right now.'),
+      bring.length > 0 && [el('h2', {}, 'Take into raid'), table(['Task', 'From your stash', '#You have'], bring.map(r => el('tr', lit(r), what(r), have(r), got(r))))],
+      find.length > 0 && [el('h2', {}, 'Still to find'), table(['Task', 'Item', '#Missing'], find.map(r => el('tr', lit(r), what(r),
+        cell(r.need.items.length ? itemButton(r.need.items[0]) : 'Unknown item', r.need.alternatives > 1 && el('span', { className: 'dim' }, `or ${r.need.alternatives - 1} other${r.need.alternatives > 2 ? 's' : ''}`)), num(r.need.missing))))]].flat();
+  },
+  async Sell() {
+    const { list, ...top } = await loadList('Sell');
+    const names = { Loot: 'Loot', WeaponParts: 'Weapon parts and magazines', Weapons: 'Weapons', Gear: 'Armor and gear', Ammo: 'Ammo and grenades', MedsAndFood: 'Medicine and food', Keys: 'Keys', Cases: 'Cases' };
+    const setItem = (i, sell) => act(async () => { await api('sell/items/' + i.id, { sell }); await draw(); });
+    return [...listTop(top, list),
+      el('p', {}, `Selling everything below brings in about ${rub(list.groups.reduce((n, g) => n + g.total, 0))}. Items your tasks and hideout need are left out.`),
+      el('div', { className: 'row' }, list.kinds.filter(k => k.items || k.selling).map(k => el('label', {}, el('input', { type: 'checkbox', checked: k.selling,
+        onchange: e => act(async () => { await api('sell/kinds/' + k.kind, { sell: e.target.checked }); await draw(); }) }), ` ${names[k.kind]} `, el('span', { className: 'dim' }, rub(k.total))))),
+      ...list.groups.flatMap(g => [el('div', { className: 'row' }, el('h2', {}, `${g.where} · ${rub(g.total)}`), el('button', { onclick: () => take('sold', g.rows) }, 'Sold all of these')),
+        table(['Item', '#Sell', '#Each', '#Total', ''], g.rows.map(r => el('tr', { className: r.item.id === top.last?.advice.item.id ? 'last' : '' },
+          cell(itemButton(r.item)), num(amount(r.count).toLocaleString('en-US')),
+          num(rub(r.best.netRub), r.best.feeRub > 0 && el('div', { className: 'dim' }, `list at ${money(r.best.price, r.best.currency)}`)), num(rub(r.total)),
+          cell(el('div', { className: 'row tight' }, el('button', { onclick: () => take('sold', [r]) }, 'Sold'), el('button', { onclick: () => setItem(r.item, false) }, 'Always keep'), r.best.stale && tag('price over a day old'))))))]),
+      list.unsellable > 0 && el('p', { className: 'dim' }, `Nobody buys ${list.unsellable} of your other spare items.`),
+      list.kept.length > 0 && el('details', {}, el('summary', {}, `Always kept (${list.kept.length})`), list.kept.map(i => el('div', { className: 'row tight' }, itemButton(i), el('button', { onclick: () => setItem(i, true) }, 'Allow selling'))))];
   },
   async Stash() {
     const rows = await api('stash'), scan = onPc ? await stashScanSection() : [];
@@ -212,7 +274,7 @@ async function stashScanSection() {
 }
 /** Shows newly scanned pages, unless that would interrupt typing. */
 async function pollStash() {
-  if (tab === 'Stash' && onPc && !document.hidden && stashRevision !== null && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) {
+  if (tab === 'Stash' && onPc && !document.hidden && stashRevision !== null && !typing()) {
     try { if (await api('scan/stash?seen=' + stashRevision)) await draw(); } catch { /* The app was closed; the next action will say so. */ }
   }
   setTimeout(pollStash, 1500);
@@ -278,7 +340,7 @@ async function pollLogs() {
     const s = await api('logs/status');
     if (logRevision !== null && s.revision !== logRevision) {
       $('#notice').textContent = s.lastUpdate ?? '';
-      if (tab !== 'Settings' && tab !== 'Live' && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) await draw();
+      if (tab !== 'Settings' && tab !== 'Live' && !typing()) await draw();
     }
     logRevision = s.revision;
     if (s.problem) $('#notice').textContent = s.problem;
@@ -308,5 +370,6 @@ if (location.hash.slice(1) in views) tab = location.hash.slice(1);
 try { mode.value = localStorage.getItem('mode') || 'Seasonal'; } catch { /* storage disabled */ }
 pollLive();
 pollStash();
+pollLists();
 mode.onchange = () => { try { localStorage.setItem('mode', mode.value); } catch { /* storage disabled */ } start(); };
 start();

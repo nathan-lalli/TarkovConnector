@@ -30,6 +30,10 @@ public sealed class PlayerState
     public Dictionary<string, int> TraderLevels { get; set; } = [];
     public Dictionary<string, int> HideoutLevels { get; set; } = [];
     public Dictionary<string, StashCount> Stash { get; set; } = [];
+    /// <summary>Kinds of spare items to offer for sale. Things used in raids are left out until the player asks for them.</summary>
+    public HashSet<ItemKind> SellKinds { get; set; } = [ItemKind.Loot];
+    /// <summary>Items never offered for sale, even when spare.</summary>
+    public HashSet<string> NeverSell { get; set; } = [];
     /// <summary>Game log entries up to this time are already applied. Null until the first import.</summary>
     public DateTime? LogsAppliedThrough { get; set; }
     /// <summary>The character those log entries belong to.</summary>

@@ -2,7 +2,7 @@
 
 ## Waiting on Nathan
 
-- [ ] Try the stash scan on the Windows PC
+- [ ] Try the Hand-ins and Sell lists on the Windows PC
 
 ## Decided
 

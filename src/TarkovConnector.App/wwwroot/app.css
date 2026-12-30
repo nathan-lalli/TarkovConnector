@@ -33,3 +33,5 @@ figure { margin:0 } figure img { display:block; border-radius:6px }
 .ask { display:flex; gap:14px; align-items:flex-start; margin:8px 0 } .ask > img { max-width:200px; max-height:130px } .ask .item img { width:32px; height:32px }
 .ask > div { min-width:0; flex:1 }
 .question { margin:8px 0 } .question img { max-width:200px; max-height:130px } .question .item img { width:32px; height:32px }
+.tight { margin:0; gap:8px; flex-wrap:nowrap } .tight button { white-space:nowrap } .last { background:var(--panel); box-shadow:inset 3px 0 var(--accent) }
+td > button:not(.item) { white-space:nowrap } @media (max-width:600px) { td .tight { flex-wrap:wrap } }

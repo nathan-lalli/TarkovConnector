@@ -24,6 +24,10 @@ public sealed record Need(
 
     /// <summary>How many are still missing after setting aside what is in the stash.</summary>
     public int Missing { get; set; } = Count;
+    /// <summary>Stash items set aside for this need.</summary>
+    public Dictionary<string, StashCount> Held { get; } = [];
+    /// <summary>The task objective, and what kind it is; null for keys and the hideout.</summary>
+    public TaskObjective? Objective { get; init; }
 }
 
 public sealed class NeedsReport
@@ -97,7 +101,7 @@ public static class NeedsEngine
                 if (!ConsumingObjectives.Contains(o.Type) && !unpairedFind) continue;
                 var left = o.Count - player.ObjectiveProgress.GetValueOrDefault(o.Id);
                 if (left > 0 && !o.ItemIds.All(Catalog.CurrencyIds.Contains))
-                    yield return new Need(NeedKind.Task, task.Id, task.Name, o.Description, o.ItemIds, left, o.FoundInRaid, gate);
+                    yield return new Need(NeedKind.Task, task.Id, task.Name, o.Description, o.ItemIds, left, o.FoundInRaid, gate) { Objective = o };
             }
             foreach (var group in task.NeededKeys.Where(k => k.Keys.Count > 0))
                 yield return new Need(NeedKind.Key, task.Id, task.Name, "Key for this task", group.Keys, 1, false, gate);
@@ -131,7 +135,12 @@ public static class NeedsEngine
         var heldKeys = new HashSet<string>();
         foreach (var need in needs)
         {
-            if (need.Kind == NeedKind.Key && need.ItemIds.Any(heldKeys.Contains)) { need.Missing = 0; continue; }
+            if (need.Kind == NeedKind.Key && need.ItemIds.FirstOrDefault(heldKeys.Contains) is { } key)
+            {
+                need.Missing = 0;
+                need.Held[key] = new StashCount(0, 1);
+                continue;
+            }
             foreach (var id in need.ItemIds.Distinct().Where(free.ContainsKey).OrderBy(id => worth[id]))
             {
                 if (need.Missing == 0) break;
@@ -141,6 +150,7 @@ public static class NeedsEngine
                 var fir = Math.Min(have.FoundInRaid, need.Missing - other);
                 if (other + fir == 0) continue;
                 need.Missing -= other + fir;
+                need.Held[id] = new StashCount(fir, other);
                 free[id] = new StashCount(have.FoundInRaid - fir, have.Other - other);
                 var r = reserved.GetValueOrDefault(id, new StashCount(0, 0));
                 reserved[id] = new StashCount(r.FoundInRaid + fir, r.Other + other);

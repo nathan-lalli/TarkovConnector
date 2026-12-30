@@ -65,6 +65,19 @@ It says so when it isn't sure. Known weak spots: locked (hatched) items, items t
 whose picture on tarkov.dev differs from the game, such as Pile of meds. Prices are for the bare item: a weapon's
 attachments and remaining uses aren't read.
 
+## Hand-ins and Sell
+
+Both lists work from your saved stash. While one is open it updates by itself after a scan, a saved stash scan, a task
+change or new prices. Scanning a single item shows it at the top of the list. It isn't added to your stash unless you
+press "Add 1 to stash", because the app can't tell whether it was already counted.
+
+- **Hand-ins** covers started and available tasks: what you can hand in now, what to take into raid, and what is still
+  missing. "Handed in" records the progress and takes the items out of your stash list.
+- **Sell** groups spare items by who pays the most. Only loot is included at first. Tick the other kinds to sell them
+  too, or press "Always keep" for a single item. "Sold" takes the items out of your stash list.
+
+Things sold or handed in without pressing those buttons stay in the list until the next stash scan.
+
 ## Second monitor and phone
 
 The Live tab shows the last item checked on any device, in large type. "Open in its own window" puts it on a second monitor.

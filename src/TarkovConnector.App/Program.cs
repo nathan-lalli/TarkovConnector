@@ -78,6 +78,55 @@ api.MapPut("/stash/{id}", async (GameMode mode, string id, StashCount count, Gam
     return known ? Results.NoContent() : Results.NotFound();
 });
 
+// These two refresh themselves in the browser: "seen" is the version it already shows.
+api.MapGet("/sell", (GameMode mode, string? seen, GameService game, LiveFeed feed, StashScan stash) => ListAsync(mode, seen, game, feed, stash, (s, advisor) =>
+{
+    var list = StashLists.ForSale(s.Player, advisor.ForStash());
+    return new
+    {
+        list.Kinds, list.Unsellable, Kept = list.Kept.Select(Views.Brief), HasStash = s.Player.Stash.Count > 0,
+        Groups = list.Groups.Select(g => new { g.Where, g.Total, Rows = g.Rows.Select(r => new { Item = Views.Brief(r.Item), r.Count, r.Best, r.Total }) }),
+    };
+}));
+api.MapGet("/hand-ins", (GameMode mode, string? seen, GameService game, LiveFeed feed, StashScan stash) => ListAsync(mode, seen, game, feed, stash, (s, advisor) => new
+{
+    HasStash = s.Player.Stash.Count > 0,
+    Rows = advisor.Needs.Needs.Where(n => n.Now && n.Kind != NeedKind.Hideout).Select(n => new
+    {
+        Need = Views.NeedRow(n, s.Catalog), Trader = s.Catalog.Tasks[n.SourceId].TraderName,
+        ObjectiveId = n.Objective?.Id, HandIn = n.Objective?.Type is "giveItem",
+        Held = n.Held.Select(h => new { Item = Views.Brief(s.Catalog.Items[h.Key]), Count = h.Value }),
+    }),
+}));
+api.MapPut("/sold", async (GameMode mode, StashItems sold, GameService game) =>
+{
+    var done = false;
+    await game.UpdateAsync(mode, s => done = StashLists.Remove(s.Player, sold.Items));
+    return done ? Results.NoContent() : Results.Conflict("Your stash list has changed. Check the list and try again.");
+});
+api.MapPut("/hand-ins/{id}", async (GameMode mode, string id, StashItems given, GameService game) =>
+{
+    var done = false;
+    await game.UpdateAsync(mode, s => done = StashLists.HandIn(s.Catalog, s.Player, id, given.Items));
+    return done ? Results.NoContent() : Results.Conflict("Your stash list or task has changed. Check the list and try again.");
+});
+api.MapPut("/sell/kinds/{kind}", async (GameMode mode, ItemKind kind, SellChange change, GameService game) =>
+{
+    if (!Enum.IsDefined(kind)) return Results.NotFound();
+    await game.UpdateAsync(mode, s => { if (change.Sell) s.Player.SellKinds.Add(kind); else s.Player.SellKinds.Remove(kind); });
+    return Results.NoContent();
+});
+api.MapPut("/sell/items/{id}", async (GameMode mode, string id, SellChange change, GameService game) =>
+{
+    var known = false;
+    await game.UpdateAsync(mode, s =>
+    {
+        if (!(known = s.Catalog.Items.ContainsKey(id))) return;
+        if (change.Sell) s.Player.NeverSell.Remove(id); else s.Player.NeverSell.Add(id);
+    });
+    return known ? Results.NoContent() : Results.NotFound();
+});
+
 api.MapGet("/tasks", (GameMode mode, GameService game) => game.ReadAsync(mode, s => s.Catalog.Tasks.Values
     .Where(t => s.Player.Faction is null || t.Faction == "Any" || t.Faction == s.Player.Faction)
     .OrderBy(t => t.TraderName, StringComparer.Ordinal).ThenBy(t => t.MinPlayerLevel).ThenBy(t => t.Name, StringComparer.Ordinal)
@@ -247,9 +296,27 @@ if (OperatingSystem.IsWindows())
 
 app.Run();
 
+static async Task<IResult> ListAsync(GameMode mode, string? seen, GameService game, LiveFeed feed, StashScan stash, Func<GameService.Snapshot, Advisor, object> list)
+{
+    // Asking for data also starts a price update when prices are getting old.
+    await game.ReadAsync(mode, _ => 0);
+    var (live, scan) = (feed.Current, stash.Current);
+    var version = $"{mode}-{game.Revision}-{live.Revision}-{scan.Revision}";
+    if (version == seen) return Results.NoContent();
+    return await game.ReadAsync(mode, s =>
+    {
+        var advisor = s.Advisor();
+        var last = live.Entries.Count > 0 && live.Entries[0] is var e && e.Mode == mode && s.Catalog.Items.TryGetValue(e.ItemId, out var item)
+            ? new { Advice = Views.Advice(advisor.ForItem(item, e.FoundInRaid)), e.FoundInRaid, Unsure = e.Maybe is not null } : null;
+        return Results.Ok(new { Version = version, UnsavedPages = scan.Mode == mode ? scan.Pages : 0, Last = last, List = list(s, advisor) });
+    });
+}
+
 internal sealed record TaskChange(string Status);
 internal sealed record ObjectiveChange(int Done);
 internal sealed record LiveChange(bool FoundInRaid);
+internal sealed record StashItems(Dictionary<string, StashCount> Items);
+internal sealed record SellChange(bool Sell);
 internal sealed record StashAnswer(string Key, string? ItemId);
 internal sealed record StashCountAnswer(int Id, int Count);
 internal sealed record StashClear;
