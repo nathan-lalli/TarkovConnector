@@ -44,6 +44,19 @@ Needs the .NET 10 SDK.
 - Seasonal flea prices are listed in euros and converted at the rate traders pay. The flea market counts as locked in
   Seasonal until you tick "I can sell on the flea market" in Settings.
 
+## Story
+
+The Story tab has the ten story chapters. tarkov.dev and the game's logs don't cover them, so you tick the steps yourself.
+"Done up to here" marks a step and everything before it.
+
+- Items a chapter needs are set aside like task items, and show up in Hand-ins, scans and the overlay.
+- Steps that depend on a choice only count once you tick "This applies to me".
+- Pure quest items you pick up along the way aren't tracked, and neither are money or vague hand-ins such as "any electronics".
+- A chapter that isn't started or finished yet counts as needed later. Mark the ones you have finished, or their items stay set aside.
+
+The steps in `src/TarkovConnector.Core/Resources/story.json` are adapted from the
+[Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com/wiki/Story_chapters) and are licensed CC BY-NC-SA, like the wiki.
+
 ## Scan items in the game
 
 Turn on "Scan with a key" in Settings, in the mode you play, and run the game in borderless. The first time it downloads

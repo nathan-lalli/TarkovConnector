@@ -68,9 +68,10 @@ public static class StashLists
     /// <summary>Records items as given to a trader and takes them out of the stash, or returns false and changes nothing.</summary>
     public static bool HandIn(Catalog catalog, PlayerState player, string objectiveId, IReadOnlyDictionary<string, StashCount> items)
     {
-        var (task, objective) = catalog.Tasks.Values.SelectMany(t => t.Objectives.Select(o => (t, o)))
-            .FirstOrDefault(x => x.o.Id == objectiveId && x.o.Type == "giveItem");
-        if (objective is null || player.CompletedTasks.Contains(task.Id) || items.Any(i => i.Value is null || !objective.ItemIds.Contains(i.Key)
+        var objective = catalog.Tasks.Values.Where(t => !player.CompletedTasks.Contains(t.Id)).SelectMany(t => t.Objectives)
+            .Concat(Story.Needs(catalog, player).Select(n => n.Objective).OfType<TaskObjective>())
+            .FirstOrDefault(o => o.Id == objectiveId && o.Type == "giveItem");
+        if (objective is null || items.Any(i => i.Value is null || !objective.ItemIds.Contains(i.Key)
             || (objective.FoundInRaid && i.Value.Other > 0))) return false;
         var done = player.ObjectiveProgress.GetValueOrDefault(objectiveId) + items.Values.Sum(c => (long)c.Total);
         if (done > objective.Count || !Remove(player, items)) return false;

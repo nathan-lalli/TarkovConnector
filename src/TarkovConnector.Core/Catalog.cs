@@ -56,6 +56,7 @@ public sealed class Catalog
     public required IReadOnlyDictionary<string, Station> Stations { get; init; }
     public required IReadOnlyDictionary<string, Trader> Traders { get; init; }
     public required FleaRules Flea { get; init; }
+    public IReadOnlyList<StoryChapter> Story { get; init; } = [];
 
     public IEnumerable<Item> Search(string query, int limit = 25)
     {
@@ -101,7 +102,7 @@ public static class CatalogParser
         var stations = hideoutDoc.RootElement.GetProperty("data").EnumerateObject()
             .ToDictionary(p => p.Name, p => ParseStation(p.Value, hideoutNames));
 
-        return new Catalog { Items = items, Tasks = tasks, Stations = stations, Traders = traders, Flea = flea };
+        return new Catalog { Items = items, Tasks = tasks, Stations = stations, Traders = traders, Flea = flea, Story = Core.Story.Chapters };
     }
 
     private static FleaRules ParseFlea(JsonElement f, JsonElement items)

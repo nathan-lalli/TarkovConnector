@@ -35,3 +35,6 @@ figure { margin:0 } figure img { display:block; border-radius:6px }
 .question { margin:8px 0 } .question img { max-width:200px; max-height:130px } .question .item img { width:32px; height:32px }
 .tight { margin:0; gap:8px; flex-wrap:nowrap } .tight button { white-space:nowrap } .last { background:var(--panel); box-shadow:inset 3px 0 var(--accent) }
 td > button:not(.item) { white-space:nowrap } @media (max-width:600px) { td .tight { flex-wrap:wrap } }
+summary { cursor:pointer } a { color:var(--accent) } h3 { font-size:16px; margin:18px 0 4px }
+.step { padding:7px 0; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between }
+.step > label { flex:1 1 300px } .step .item { width:auto } .step .tight { flex-wrap:wrap } button.small { font-size:12px; padding:2px 8px; color:var(--dim) }

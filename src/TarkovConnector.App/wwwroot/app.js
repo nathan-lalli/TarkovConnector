@@ -212,6 +212,28 @@ const views = {
           : [t.status === 'Active' ? el('button', { onclick: () => set(t, 'Open') }, 'Not started') : el('button', { onclick: () => set(t, 'Active') }, 'Started'),
             el('button', { onclick: () => set(t, 'Complete') }, 'Complete'), el('button', { onclick: () => set(t, 'Failed') }, 'Failed')])))))];
   },
+  async Story() {
+    const put = (path, body) => act(async () => { try { await api('story/' + path, body); } finally { await draw(); } });
+    const uses = { giveItem: 'hand in', useItem: 'bring', key: 'key' };
+    const step = s => el('div', { className: 'step' + (s.optional ? ' dim' : ''), style: `margin-left:${s.depth * 26}px` },
+      el('label', {}, el('input', { type: 'checkbox', checked: s.done, onchange: e => put('steps/' + s.id, { done: e.target.checked, through: false }) }), ' ', s.optional && 'Optional: ', s.text),
+      s.need?.item && !s.done && el('div', { className: 'row tight' }, itemButton(s.need.item), s.need.alternatives > 1 && el('span', { className: 'dim' }, `or ${s.need.alternatives - 1} other${s.need.alternatives > 2 ? 's' : ''}`),
+        tag(uses[s.need.type]), s.need.foundInRaid && tag('found in raid'), el('span', { className: s.need.owned >= s.need.count - s.need.handedIn ? 'Keep' : 'dim' }, `you have ${s.need.owned.toLocaleString('en-US')} of ${s.need.count - s.need.handedIn}`),
+        s.need.type === 'giveItem' && s.need.count > 1 && el('label', {}, 'handed in ', number(s.need.handedIn, s.text + ': handed in', v => api('objectives/' + s.id, { done: Math.min(v, s.need.count) }), s.need.count))),
+      !s.done && !s.optional && el('button', { className: 'small', title: 'Mark this and everything before it as done', onclick: () => put('steps/' + s.id, { done: true, through: true }) }, 'Done up to here'));
+    return [el('p', { className: 'dim' }, "The game's logs don't mention the story, so tick off your steps here. Items for chapters you haven't finished are kept out of the Sell list. The steps contain spoilers."),
+      ...(await api('story')).map(c => el('details', { className: 'card', open: storyOpen.has(c.id), ontoggle: e => { if (e.target.open) storyOpen.add(c.id); else storyOpen.delete(c.id); } },
+        el('summary', {}, el('strong', {}, c.name), ' ', el('span', { className: { Finished: 'Keep', Started: 'Sell' }[c.status] ?? 'dim' }, { Finished: 'Finished', Started: `${c.done} of ${c.total}`, NotStarted: 'Not started' }[c.status]),
+          c.status === 'Started' && c.next && el('div', { className: 'dim' }, `Next: ${c.next}`)),
+        el('p', {}, el('strong', {}, 'How it starts: '), c.start, ' ', el('a', { href: c.wiki, target: '_blank', rel: 'noopener noreferrer' }, 'Guide on the wiki')),
+        el('div', { className: 'row' }, c.status !== 'Started' && el('button', { onclick: () => put('chapters/' + c.id, { status: 'Started' }) }, c.status === 'Finished' ? 'Not finished yet' : 'I have started this'),
+          c.status !== 'Finished' && el('button', { onclick: () => put('chapters/' + c.id, { status: 'Finished' }) }, 'I have finished this'),
+          c.status !== 'NotStarted' && el('button', { onclick: () => { if (confirm(`Clear everything you ticked in ${c.name}?`)) put('chapters/' + c.id, { status: 'NotStarted' }); } }, 'Start over')),
+        c.status !== 'Finished' && c.parts.map(p => [p.title && el('h3', {}, p.title),
+          p.conditional && el('label', { className: 'row' }, el('input', { type: 'checkbox', checked: p.chosen, onchange: e => put('paths/' + p.id, { chosen: e.target.checked }) }), 'This applies to me'),
+          p.chosen && p.steps.map(step)]))),
+      el('p', { className: 'dim' }, 'Story steps are adapted from the ', el('a', { href: 'https://escapefromtarkov.fandom.com/wiki/Story_chapters', target: '_blank', rel: 'noopener noreferrer' }, 'Escape from Tarkov Wiki'), ' (CC BY-NC-SA).')];
+  },
   async Hideout() {
     return [table(['Station', 'Your level'], (await api('hideout')).map(s => el('tr', {}, cell(s.name),
       cell(el('select', { ariaLabel: s.name + ' level', onchange: e => act(() => api('hideout/' + s.id, { level: +e.target.value })) },
@@ -234,6 +256,7 @@ const views = {
   },
 };
 
+const storyOpen = new Set();
 let stashRevision = null, keepUnscanned = false;
 async function stashScanSection() {
   const [key, s] = await Promise.all([api('scan'), api('scan/stash')]);

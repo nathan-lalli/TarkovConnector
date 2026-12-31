@@ -93,7 +93,12 @@ public sealed class LogTracker(GameService game, string dataDirectory, ILogger<L
             if (profile is null) return "The logs have no character for this mode.";
             await game.UpdateAsync(mode, s =>
             {
-                if (clearTasks) s.Player.ClearTasks();
+                if (clearTasks)
+                {
+                    s.Player.ClearTasks();
+                    // The logs can't bring the story back, so only a different character starts it over.
+                    if (s.Player.LogProfileId is { } before && before != profile) s.Player.ClearStory();
+                }
                 LogImport.Apply(s.Catalog, s.Player, events);
                 s.Player.LogProfileId = profile;
                 s.Player.LogsAppliedThrough = events.Count > 0 ? events.Max(e => e.Time) : since ?? DateTime.MinValue;

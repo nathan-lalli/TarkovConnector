@@ -95,7 +95,7 @@ api.MapGet("/hand-ins", (GameMode mode, string? seen, GameService game, LiveFeed
     HasStash = s.Player.Stash.Count > 0,
     Rows = advisor.Needs.Needs.Where(n => n.Now && n.Kind != NeedKind.Hideout).Select(n => new
     {
-        Need = Views.NeedRow(n, s.Catalog), Trader = s.Catalog.Tasks[n.SourceId].TraderName,
+        Need = Views.NeedRow(n, s.Catalog), Trader = s.Catalog.Tasks.TryGetValue(n.SourceId, out var task) ? task.TraderName : "Story",
         ObjectiveId = n.Objective?.Id, HandIn = n.Objective?.Type is "giveItem",
         Held = n.Held.Select(h => new { Item = Views.Brief(s.Catalog.Items[h.Key]), Count = h.Value }),
     }),
@@ -162,11 +162,43 @@ api.MapPut("/objectives/{id}", async (GameMode mode, string id, ObjectiveChange 
     var known = false;
     await game.UpdateAsync(mode, s =>
     {
-        if (!(known = s.Catalog.Tasks.Values.Any(t => t.Objectives.Any(o => o.Id == id)))) return;
+        if (!(known = s.Catalog.Tasks.Values.Any(t => t.Objectives.Any(o => o.Id == id)) || s.Catalog.Story.Any(c => c.Parts.Any(p => p.Steps.Any(x => x.Id == id))))) return;
         s.Player.ObjectiveProgress[id] = change.Done;
     });
     return known ? Results.NoContent() : Results.NotFound();
 });
+
+api.MapGet("/story", (GameMode mode, GameService game) => game.ReadAsync(mode, s => s.Catalog.Story.Select(c =>
+{
+    var mine = Story.StepsFor(s.Player, c).Where(x => !x.Optional).ToList();
+    return new
+    {
+        c.Id, c.Name, c.Start, c.Wiki, Status = Story.StatusOf(s.Player, c), Total = mine.Count, Done = mine.Count(x => Story.IsDone(s.Player, x)),
+        Next = mine.FirstOrDefault(x => !Story.IsDone(s.Player, x))?.Text,
+        Parts = c.Parts.Select(p => new
+        {
+            p.Id, p.Title, p.Conditional, Chosen = !p.Conditional || s.Player.StoryPaths.Contains(p.Id),
+            Steps = p.Steps.Select(x => new
+            {
+                x.Id, x.Text, x.Optional, x.Depth, Done = Story.IsDone(s.Player, x),
+                Need = x.Need is not { } need ? null : new
+                {
+                    need.Type, need.Count, need.FoundInRaid, Alternatives = need.Items.Count, HandedIn = Math.Min(need.Count, s.Player.ObjectiveProgress.GetValueOrDefault(x.Id)),
+                    Item = need.Items.Where(s.Catalog.Items.ContainsKey).Select(id => Views.Brief(s.Catalog.Items[id])).FirstOrDefault(),
+                    Owned = need.Items.Distinct().Sum(id => s.Player.Stash.GetValueOrDefault(id) is { } have ? need.FoundInRaid ? have.FoundInRaid : have.Total : 0),
+                },
+            }),
+        }),
+    };
+}).ToList()));
+api.MapPut("/story/steps/{id}", (GameMode mode, string id, StepChange change, GameService game) => ChangeStoryAsync(mode, game, s => Story.Mark(s.Catalog, s.Player, id, change.Done, change.Through)));
+api.MapPut("/story/chapters/{id}", (GameMode mode, string id, ChapterChange change, GameService game) => ChangeStoryAsync(mode, game, s => Enum.IsDefined(change.Status) && Story.SetStatus(s.Catalog, s.Player, id, change.Status)));
+api.MapPut("/story/paths/{id}", (GameMode mode, string id, PathChange change, GameService game) => ChangeStoryAsync(mode, game, s =>
+{
+    if (!s.Catalog.Story.Any(c => c.Parts.Any(p => p.Conditional && p.Id == id))) return false;
+    if (change.Chosen) s.Player.StoryPaths.Add(id); else s.Player.StoryPaths.Remove(id);
+    return true;
+}));
 
 api.MapGet("/hideout", (GameMode mode, GameService game) => game.ReadAsync(mode, s => s.Catalog.Stations.Values
     .OrderBy(x => x.Name, StringComparer.Ordinal)
@@ -303,6 +335,13 @@ if (OperatingSystem.IsWindows())
 
 app.Run();
 
+static async Task<IResult> ChangeStoryAsync(GameMode mode, GameService game, Func<GameService.Snapshot, bool> change)
+{
+    var known = false;
+    await game.UpdateAsync(mode, s => known = change(s));
+    return known ? Results.NoContent() : Results.NotFound();
+}
+
 static async Task<IResult> ListAsync(GameMode mode, string? seen, GameService game, LiveFeed feed, StashScan stash, Func<GameService.Snapshot, Advisor, object> list)
 {
     // Asking for data also starts a price update when prices are getting old.
@@ -320,6 +359,9 @@ static async Task<IResult> ListAsync(GameMode mode, string? seen, GameService ga
 }
 
 internal sealed record TaskChange(string Status);
+internal sealed record StepChange(bool Done, bool Through);
+internal sealed record ChapterChange(ChapterStatus Status);
+internal sealed record PathChange(bool Chosen);
 internal sealed record ObjectiveChange(int Done);
 internal sealed record LiveChange(bool FoundInRaid);
 internal sealed record StashItems(Dictionary<string, StashCount> Items);

@@ -1,6 +1,6 @@
 namespace TarkovConnector.Core;
 
-public enum NeedKind { Task, Key, Hideout }
+public enum NeedKind { Task, Key, Hideout, Story }
 
 /// <summary>Whether something can be worked on, from most to least available.</summary>
 public enum Gate
@@ -14,7 +14,7 @@ public enum Gate
     Locked,
 }
 
-/// <summary>One thing that wants items: a task objective, a door key for a task, or a hideout upgrade.</summary>
+/// <summary>One thing that wants items: a task objective, a story step, a door key, or a hideout upgrade.</summary>
 /// <param name="ItemIds">Any of these items satisfies the need.</param>
 public sealed record Need(
     NeedKind Kind, string SourceId, string Source, string Detail, IReadOnlyList<string> ItemIds,
@@ -26,7 +26,7 @@ public sealed record Need(
     public int Missing { get; set; } = Count;
     /// <summary>Stash items set aside for this need.</summary>
     public Dictionary<string, StashCount> Held { get; } = [];
-    /// <summary>The task objective, and what kind it is; null for keys and the hideout.</summary>
+    /// <summary>The task objective or story step, and what kind it is; null for keys and the hideout.</summary>
     public TaskObjective? Objective { get; init; }
 }
 
@@ -49,7 +49,7 @@ public static class NeedsEngine
 
     public static NeedsReport Build(Catalog catalog, PlayerState player, Func<Item, double> value)
     {
-        var needs = TaskNeeds(catalog, player).Concat(HideoutNeeds(catalog, player))
+        var needs = TaskNeeds(catalog, player).Concat(Story.Needs(catalog, player)).Concat(HideoutNeeds(catalog, player))
             .OrderBy(n => n.Gate)
             .ThenByDescending(n => n.FoundInRaid)
             .ThenBy(n => n.ItemIds.Count)

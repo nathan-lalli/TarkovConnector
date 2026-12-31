@@ -26,6 +26,13 @@ public sealed class PlayerState
     public HashSet<string> FailedTasks { get; set; } = [];
     /// <summary>Amount already handed in, by task objective ID.</summary>
     public Dictionary<string, int> ObjectiveProgress { get; set; } = [];
+    /// <summary>Story chapters by ID. The player marks these: the game's logs don't mention them.</summary>
+    public HashSet<string> StoryStarted { get; set; } = [];
+    public HashSet<string> StoryFinished { get; set; } = [];
+    /// <summary>Story steps marked done, by ID.</summary>
+    public HashSet<string> StoryDone { get; set; } = [];
+    /// <summary>Branches of the story the player is on, by <see cref="StoryPart.Id"/>.</summary>
+    public HashSet<string> StoryPaths { get; set; } = [];
     /// <summary>Loyalty level by trader ID; traders not listed are level 1.</summary>
     public Dictionary<string, int> TraderLevels { get; set; } = [];
     public Dictionary<string, int> HideoutLevels { get; set; } = [];
@@ -44,7 +51,17 @@ public sealed class PlayerState
         ActiveTasks.Clear();
         CompletedTasks.Clear();
         FailedTasks.Clear();
-        ObjectiveProgress.Clear();
+        // Amounts handed in for the story aren't tasks, so they stay.
+        foreach (var id in ObjectiveProgress.Keys.Where(k => !k.StartsWith("story-", StringComparison.Ordinal)).ToList()) ObjectiveProgress.Remove(id);
+    }
+
+    public void ClearStory()
+    {
+        StoryStarted.Clear();
+        StoryFinished.Clear();
+        StoryDone.Clear();
+        StoryPaths.Clear();
+        foreach (var id in ObjectiveProgress.Keys.Where(k => k.StartsWith("story-", StringComparison.Ordinal)).ToList()) ObjectiveProgress.Remove(id);
     }
 
     /// <summary>Marks a task complete along with every task that must have been completed before it.</summary>

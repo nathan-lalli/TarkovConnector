@@ -3,6 +3,7 @@
 ## Waiting on Nathan
 
 - [ ] Try the overlay in the game
+- [ ] Try the Story tab
 
 ## Decided
 
